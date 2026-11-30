@@ -93,8 +93,9 @@ struct ContentView: View {
         return Section {
             ForEach(slots) { $slot in
                 HStack {
-                    DatePicker("On", selection: timeBinding($slot.onMinute), displayedComponents: .hourAndMinute)
-                    DatePicker("Off", selection: timeBinding($slot.offMinute), displayedComponents: .hourAndMinute)
+                    TimeOfDayPicker(label: "On", minutes: $slot.onMinute)
+                    Spacer()
+                    TimeOfDayPicker(label: "Off", minutes: $slot.offMinute)
                     if slot.isOvernight {
                         Text("next day").font(.caption).foregroundStyle(.secondary)
                     }
@@ -229,15 +230,5 @@ struct ContentView: View {
             do { try await work() } catch { errorText = error.localizedDescription }
             isWorking = false
         }
-    }
-
-    private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
-        Binding(
-            get: { Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60, second: 0, of: .now) ?? .now },
-            set: {
-                let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                minutes.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-            }
-        )
     }
 }
