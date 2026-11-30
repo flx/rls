@@ -56,6 +56,21 @@ xcodebuild -scheme RLS -destination 'platform=macOS,variant=Mac Catalyst' \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 ```
 
+## Install
+
+```sh
+Tools/install.sh
+```
+
+This builds an optimized Release copy and installs it as `/Applications/RLS.app`.
+HomeKit apps on the Mac can't be signed with Developer ID; outside the Mac App
+Store only development signing works. So the app runs only on your registered
+Mac, and only until your development certificate or provisioning profile
+expires (about a year). The script prints both dates; re-run it to renew.
+Your automations live in HomeKit and keep running on the home hub regardless.
+
+## Tests
+
 The scheduling logic has unit tests that run on the iOS Simulator:
 
 ```sh
