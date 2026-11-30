@@ -7,19 +7,27 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		006E9ABDA5C53EE79E132F93 /* SchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E62B26A17058F52E794F97 /* SchedulePlan.swift */; };
+		1B546D3B952E9C9EE0B8CFEF /* SchedulePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CE7F6C03B8132B3B1C0F2B7 /* SchedulePlannerTests.swift */; };
 		25D4E31BDA1719C46D6EC562 /* HomeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBB3D8930B1F9F51F69096B /* HomeStore.swift */; };
 		5AD2D525F938E69A667074D0 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF379542519EED0EE3A18F5 /* ContentView.swift */; };
+		7374E3388A6EB3D8FE4B6489 /* SchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E62B26A17058F52E794F97 /* SchedulePlan.swift */; };
+		C3080B363FE7B240D50A3CE4 /* HomeStore+Schedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */; };
 		F2495023CEA02862FE093B46 /* RLSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 297D51223668EB4044A25CCD /* RLSApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		072E4554EFF4E49D62C12661 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeStore+Schedule.swift"; sourceTree = "<group>"; };
+		14E62B26A17058F52E794F97 /* SchedulePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulePlan.swift; sourceTree = "<group>"; };
 		242A7768BC1CA8841EA29EF9 /* RLS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RLS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		297D51223668EB4044A25CCD /* RLSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RLSApp.swift; sourceTree = "<group>"; };
 		4603C135FFFA7CF9393566AB /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		4CBB3D8930B1F9F51F69096B /* HomeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeStore.swift; sourceTree = "<group>"; };
+		7CE7F6C03B8132B3B1C0F2B7 /* SchedulePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulePlannerTests.swift; sourceTree = "<group>"; };
 		8EF379542519EED0EE3A18F5 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AE381BCBB611BB3046936EBE /* RLS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RLS.entitlements; sourceTree = "<group>"; };
+		C7BC4011752DE2B341E6CE0B /* RLSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RLSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -28,9 +36,11 @@
 			children = (
 				8EF379542519EED0EE3A18F5 /* ContentView.swift */,
 				4CBB3D8930B1F9F51F69096B /* HomeStore.swift */,
+				0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */,
 				072E4554EFF4E49D62C12661 /* Info.plist */,
 				AE381BCBB611BB3046936EBE /* RLS.entitlements */,
 				297D51223668EB4044A25CCD /* RLSApp.swift */,
+				14E62B26A17058F52E794F97 /* SchedulePlan.swift */,
 			);
 			path = RLS;
 			sourceTree = "<group>";
@@ -40,6 +50,7 @@
 			children = (
 				C79008F9A0A49F48E97BECF1 /* Config */,
 				4EE147E82B91C9F3D954F1A1 /* RLS */,
+				DAA67B75B26689C28B354105 /* RLSTests */,
 				AE5711D562EC34A7E0779831 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -48,6 +59,7 @@
 			isa = PBXGroup;
 			children = (
 				242A7768BC1CA8841EA29EF9 /* RLS.app */,
+				C7BC4011752DE2B341E6CE0B /* RLSTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -60,9 +72,34 @@
 			path = Config;
 			sourceTree = "<group>";
 		};
+		DAA67B75B26689C28B354105 /* RLSTests */ = {
+			isa = PBXGroup;
+			children = (
+				7CE7F6C03B8132B3B1C0F2B7 /* SchedulePlannerTests.swift */,
+			);
+			path = RLSTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		86529D1DF6A38FDCDA286682 /* RLSTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F59307ABBCBFCD90C8433EEC /* Build configuration list for PBXNativeTarget "RLSTests" */;
+			buildPhases = (
+				6D83CDC8F4B296AA1EF6D48B /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RLSTests;
+			packageProductDependencies = (
+			);
+			productName = RLSTests;
+			productReference = C7BC4011752DE2B341E6CE0B /* RLSTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		E5150CFF9B90BA2D542A81C4 /* RLS */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 72AF4ADCD3681C978BDC0D59 /* Build configuration list for PBXNativeTarget "RLS" */;
@@ -109,6 +146,7 @@
 			projectRoot = "";
 			targets = (
 				E5150CFF9B90BA2D542A81C4 /* RLS */,
+				86529D1DF6A38FDCDA286682 /* RLSTests */,
 			);
 		};
 /* End PBXProject section */
@@ -119,8 +157,19 @@
 			buildActionMask = 2147483647;
 			files = (
 				5AD2D525F938E69A667074D0 /* ContentView.swift in Sources */,
+				C3080B363FE7B240D50A3CE4 /* HomeStore+Schedule.swift in Sources */,
 				25D4E31BDA1719C46D6EC562 /* HomeStore.swift in Sources */,
 				F2495023CEA02862FE093B46 /* RLSApp.swift in Sources */,
+				006E9ABDA5C53EE79E132F93 /* SchedulePlan.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6D83CDC8F4B296AA1EF6D48B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7374E3388A6EB3D8FE4B6489 /* SchedulePlan.swift in Sources */,
+				1B546D3B952E9C9EE0B8CFEF /* SchedulePlannerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -192,6 +241,22 @@
 			};
 			name = Debug;
 		};
+		35161DC2C701E38CE36F9B02 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.digitalhandstand.rls.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		3689716D8C7082EB6E9B24E2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 4603C135FFFA7CF9393566AB /* Base.xcconfig */;
@@ -209,6 +274,22 @@
 				SUPPORTS_MACCATALYST = YES;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				TARGETED_DEVICE_FAMILY = "1,2,6";
+			};
+			name = Debug;
+		};
+		6E0FB6F3AE81B1C10662FC9D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.digitalhandstand.rls.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -307,6 +388,15 @@
 			buildConfigurations = (
 				2FC1EACE1F2014E8A257993C /* Debug */,
 				8270413AE5D878224529B945 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F59307ABBCBFCD90C8433EEC /* Build configuration list for PBXNativeTarget "RLSTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6E0FB6F3AE81B1C10662FC9D /* Debug */,
+				35161DC2C701E38CE36F9B02 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

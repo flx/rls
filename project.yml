@@ -44,3 +44,24 @@ targets:
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         # Signing (team, style) comes from Config/Base.xcconfig + git-ignored Config/Local.xcconfig.
         # Development signing only (Developer ID profiles don't support HomeKit on Catalyst).
+  # Pure-logic tests; compiles the planner directly (no host app, no HomeKit, no signing).
+  RLSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - RLSTests
+      - RLS/SchedulePlan.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.digitalhandstand.rls.tests
+schemes:
+  RLS:
+    build:
+      targets:
+        RLS: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [RLSTests]

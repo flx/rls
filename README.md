@@ -9,9 +9,21 @@ a schedule.
 
 - [x] Project scaffold (Mac Catalyst + iOS, HomeKit entitlement, usage string)
 - [x] List homes, hub state, and outlet/switch services with a PowerState characteristic; pick one
-- [ ] Manual on/off toggle
-- [ ] Create / re-roll the randomized weekly schedule
-- [ ] List of the triggers the app created
+- [x] Manual on/off toggle
+- [x] Create / re-roll the randomized weekly schedule
+- [x] List of the automations the app created
+
+## How the schedule is stored
+
+Re-roll writes 14 `HMEventTrigger`s, one on and one off for each weekday. Each has an
+`HMCalendarEvent` (hour:minute) and a single-weekday recurrence, which should be the same kind
+of time-of-day automation the Home app creates (unverified). The times are wall-clock, so DST
+doesn't shift them. Apple deprecated `HMTimerTrigger`'s time zone in favour of this.
+Two action sets ("RLS <outlet> On/Off") hold the power writes; the Home app is expected
+to show these as scenes.
+
+Everything named `RLS …` in the home is owned by the app and is deleted on re-roll.
+A full week repeats every week until you re-roll.
 
 ## Build
 

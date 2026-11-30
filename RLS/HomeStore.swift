@@ -27,6 +27,7 @@ struct HomeSummary: Identifiable, Hashable {
     let isPrimary: Bool
     let hubState: String
     let services: [PowerService]
+    let triggers: [ScheduledTrigger]
 }
 
 @MainActor
@@ -48,6 +49,21 @@ final class HomeStore: NSObject {
         homes.lazy.flatMap(\.services).first { $0.id == id }
     }
 
+    func home(id: UUID) -> HomeSummary? {
+        homes.first { $0.id == id }
+    }
+
+    func lookup(_ serviceID: UUID) -> (HMHome, HMService)? {
+        for home in manager.homes {
+            for accessory in home.accessories {
+                if let service = accessory.services.first(where: { $0.uniqueIdentifier == serviceID }) {
+                    return (home, service)
+                }
+            }
+        }
+        return nil
+    }
+
     /// Re-read power state from the accessories, then rebuild the list.
     func refreshValues() async {
         for home in manager.homes {
@@ -61,7 +77,7 @@ final class HomeStore: NSObject {
         rebuild()
     }
 
-    private func rebuild() {
+    func rebuild() {
         homes = manager.homes.map { home in
             let services = home.accessories.flatMap { accessory in
                 accessory.services.compactMap { service -> PowerService? in
@@ -93,13 +109,14 @@ final class HomeStore: NSObject {
                 name: home.name,
                 isPrimary: home.isPrimary,
                 hubState: Self.describe(home.homeHubState),
-                services: services
+                services: services,
+                triggers: Self.ownedTriggers(in: home)
             )
         }
         hasLoaded = true
     }
 
-    private static func powerCharacteristic(of service: HMService) -> HMCharacteristic? {
+    static func powerCharacteristic(of service: HMService) -> HMCharacteristic? {
         service.characteristics.first { $0.characteristicType == HMCharacteristicTypePowerState }
     }
 
@@ -116,6 +133,7 @@ final class HomeStore: NSObject {
 extension HomeStore: HMHomeManagerDelegate {
     nonisolated func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
         MainActor.assumeIsolated {
+            for home in manager.homes { home.delegate = self }
             rebuild()
             Task { await refreshValues() }
         }
@@ -125,5 +143,20 @@ extension HomeStore: HMHomeManagerDelegate {
         MainActor.assumeIsolated {
             authorization = status
         }
+    }
+}
+
+/// Keep the list in sync when automations or accessories change elsewhere (e.g. in the Home app).
+extension HomeStore: HMHomeDelegate {
+    nonisolated func home(_ home: HMHome, didAdd trigger: HMTrigger) { changed() }
+    nonisolated func home(_ home: HMHome, didRemove trigger: HMTrigger) { changed() }
+    nonisolated func home(_ home: HMHome, didUpdate trigger: HMTrigger) { changed() }
+    nonisolated func home(_ home: HMHome, didUpdateNameFor trigger: HMTrigger) { changed() }
+    nonisolated func home(_ home: HMHome, didAdd accessory: HMAccessory) { changed() }
+    nonisolated func home(_ home: HMHome, didRemove accessory: HMAccessory) { changed() }
+    nonisolated func homeDidUpdateName(_ home: HMHome) { changed() }
+
+    private nonisolated func changed() {
+        MainActor.assumeIsolated { rebuild() }
     }
 }
