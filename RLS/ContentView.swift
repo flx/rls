@@ -18,7 +18,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("RLS")
+                .navigationTitle("Random Light Switch")
                 .toolbar {
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         Task { await store.refreshValues() }
@@ -41,24 +41,10 @@ struct ContentView: View {
             ContentUnavailableView("No homes", systemImage: "house")
         } else {
             Form {
+                outletSection(selectedService)
                 if let selected = selectedService {
-                    outletSection(selected)
                     scheduleSection(selected)
                     triggersSection(selected)
-                }
-                ForEach(store.homes) { home in
-                    Section {
-                        if home.services.isEmpty {
-                            Text("No outlets or switches found").foregroundStyle(.secondary)
-                        }
-                        ForEach(home.services) { service in
-                            row(service, automations: home.triggers.filter { $0.serviceID == service.id }.count)
-                        }
-                    } header: {
-                        Text("Choose outlet · " + home.name + (home.isPrimary ? " (primary)" : ""))
-                    } footer: {
-                        Text(home.hubState)
-                    }
                 }
             }
             .formStyle(.grouped)
@@ -72,18 +58,52 @@ struct ContentView: View {
 
     // MARK: Sections
 
-    private func outletSection(_ service: PowerService) -> some View {
-        Section("Outlet") {
-            Toggle(isOn: Binding(
-                get: { service.isOn ?? false },
-                set: { on in run { try await store.setPower(serviceID: service.id, on: on) } }
-            )) {
-                VStack(alignment: .leading) {
-                    Text(service.serviceName)
-                    Text("\(service.accessoryName) · \(service.roomName)").font(.caption).foregroundStyle(.secondary)
+    private func outletSection(_ selected: PowerService?) -> some View {
+        Section {
+            Picker("Outlet", selection: $selectedServiceID) {
+                if selected == nil {
+                    Text("Choose…").tag("")
+                }
+                ForEach(store.homes) { home in
+                    if store.homes.count > 1 {
+                        Section(home.name) { outletOptions(home) }
+                    } else {
+                        outletOptions(home)
+                    }
                 }
             }
-            .disabled(!service.isReachable)
+            .pickerStyle(.menu)
+
+            if let service = selected {
+                Toggle(isOn: Binding(
+                    get: { service.isOn ?? false },
+                    set: { on in run { try await store.setPower(serviceID: service.id, on: on) } }
+                )) {
+                    VStack(alignment: .leading) {
+                        Text("Power")
+                        Text(service.isReachable
+                             ? "\(service.accessoryName) · \(service.roomName)"
+                             : "\(service.accessoryName) is unreachable")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!service.isReachable)
+            }
+        } header: {
+            Text("Outlet")
+        } footer: {
+            Text(store.homes.map { $0.name + ": " + $0.hubState }.joined(separator: " · "))
+        }
+    }
+
+    @ViewBuilder
+    private func outletOptions(_ home: HomeSummary) -> some View {
+        ForEach(home.services) { service in
+            let count = home.triggers.filter { $0.serviceID == service.id }.count
+            Text(service.serviceName
+                 + " — \(service.accessoryName), \(service.roomName)"
+                 + (count > 0 ? " · \(count) automations" : ""))
+                .tag(service.id.uuidString)
         }
     }
 
@@ -92,24 +112,28 @@ struct ContentView: View {
         let current = settings(slots.wrappedValue)
         return Section {
             ForEach(slots) { $slot in
-                HStack {
-                    TimeOfDayPicker(label: "On", minutes: $slot.onMinute)
-                    Spacer()
-                    TimeOfDayPicker(label: "Off", minutes: $slot.offMinute)
-                    if slot.isOvernight {
-                        Text("next day").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        TimeOfDayPicker(label: "On", minutes: $slot.onMinute)
+                        Spacer()
+                        TimeOfDayPicker(label: "Off", minutes: $slot.offMinute)
+                        if slot.isOvernight {
+                            Text("next day").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button("Remove slot", systemImage: "minus.circle", role: .destructive) {
+                            slots.wrappedValue.removeAll { $0.id == slot.id }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .disabled(slots.wrappedValue.count == 1)
                     }
-                    Button("Remove slot", systemImage: "minus.circle", role: .destructive) {
-                        slots.wrappedValue.removeAll { $0.id == slot.id }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .disabled(slots.wrappedValue.count == 1)
+                    WeekdayPicker(weekdays: $slot.weekdays)
                 }
+                .padding(.vertical, 2)
             }
             Button("Add time slot", systemImage: "plus.circle") {
                 let last = slots.wrappedValue.last ?? Self.defaultSlot
-                slots.wrappedValue.append(TimeSlot(onMinute: (last.offMinute + 60) % 1440, offMinute: (last.offMinute + 120) % 1440))
+                slots.wrappedValue.append(TimeSlot(onMinute: (last.offMinute + 60) % 1440, offMinute: (last.offMinute + 120) % 1440, weekdays: last.weekdays))
             }
             .buttonStyle(.borderless)
 
@@ -136,7 +160,7 @@ struct ContentView: View {
             Text("Schedule for \(service.serviceName)")
         } footer: {
             let r = current.offsetRange
-            Text("Every day, each on and off fires once between \(r.lowerBound) and +\(r.upperBound) min of its time (\(current.slots.count * 14) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes.")
+            Text("On each ticked day, each on and off fires once between \(r.lowerBound) and +\(r.upperBound) min of its time (\(current.slots.reduce(0) { $0 + $1.weekdays.count * 2 }) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes.")
         }
     }
 
@@ -166,40 +190,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Automations (\(triggers.count))")
-        }
-    }
-
-    private func row(_ service: PowerService, automations: Int) -> some View {
-        Button {
-            selectedServiceID = service.id.uuidString
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(service.serviceName).font(.body)
-                    Text("\(service.accessoryName) · \(service.roomName) · \(service.kind.rawValue)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if automations > 0 {
-                    Text("\(automations) automations").font(.caption).foregroundStyle(.secondary)
-                }
-                stateBadge(service)
-                if service.id.uuidString == selectedServiceID {
-                    Image(systemName: "checkmark").foregroundStyle(.tint)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func stateBadge(_ service: PowerService) -> some View {
-        if !service.isReachable {
-            Text("Unreachable").font(.caption).foregroundStyle(.orange)
-        } else if let isOn = service.isOn {
-            Text(isOn ? "On" : "Off").font(.caption).foregroundStyle(isOn ? .green : .secondary)
         }
     }
 

@@ -1,31 +1,42 @@
-# RLS — randomized light schedules for HomeKit
+# RLS - Random Light Switch
 
-A small SwiftUI app (Mac Catalyst + iPhone) that writes day-to-day randomized
-on/off automations for a HomeKit outlet. Your home hub (Apple TV / HomePod)
-runs the automations, so the app only needs to run when you create or re-roll
-a schedule.
+Make an empty home look lived-in. RLS switches a lamp on and off at slightly
+different times every day, using HomeKit automations that your home hub runs.
 
-## Status
+You set rough times like "on around 18:00, off around 21:00", and RLS turns
+them into a week of HomeKit automations. Each one fires at a random whole minute
+inside a window you choose, so "off at 9pm" becomes 20:57 on Monday, 21:11 on
+Tuesday, and so on. Press **Re-roll** whenever you want a fresh set of times.
 
-- [x] Project scaffold (Mac Catalyst + iOS, HomeKit entitlement, usage string)
-- [x] List homes, hub state, and outlet/switch services with a PowerState characteristic; pick one
-- [x] Manual on/off toggle
-- [x] Create / re-roll the randomized weekly schedule
-- [x] List of the automations the app created
+## Features
 
-## How the schedule is stored
+- Pick any HomeKit outlet or switch (for example one socket of a smart power strip) and switch it on or off by hand.
+- Several time slots per outlet, each with its own weekdays. A slot may run past midnight.
+- Adjustable random window (default: 5 minutes early to 15 minutes late).
+- Each outlet keeps its own schedule. Re-rolling one doesn't touch the others.
+- Warnings for slots that overlap or are shorter than the random window.
 
-Each outlet has one or more time slots (on/off pairs; a slot may run past midnight).
-Re-roll writes 14 `HMEventTrigger`s per slot, one on and one off for each weekday. Each has an
-`HMCalendarEvent` (hour:minute) and a single-weekday recurrence, which should be the same kind
-of time-of-day automation the Home app creates (unverified). The times are wall-clock, so DST
-doesn't shift them. Apple deprecated `HMTimerTrigger`'s time zone in favour of this.
-Two action sets ("RLS <outlet> On/Off") hold the power writes; the Home app is expected
-to show these as scenes.
+## How it works
 
-Items named `RLS …` are owned by the app. Re-roll for an outlet deletes only the owned
-items whose action writes that outlet's power state, so each outlet keeps its own schedule.
-A full week repeats every week until you re-roll.
+RLS writes ordinary HomeKit automations into your home. Your home hub (an Apple
+TV or HomePod) runs them, so your Mac or iPhone can be off. The app only needs
+to run when you create or re-roll a schedule.
+
+For each slot and ticked weekday, RLS creates two `HMEventTrigger`s, one for on
+and one for off. Each uses an `HMCalendarEvent` (hour and minute) and a
+single-weekday recurrence. The times are wall-clock, so daylight saving time
+doesn't shift them. Two action sets per outlet ("RLS <outlet> · On" and
+"· Off") do the actual switching, and the Home app shows them as scenes.
+Everything RLS creates is named `RLS …`. On re-roll it deletes only its own
+items for the selected outlet, matched by the outlet's HomeKit ID.
+
+## Requirements
+
+- A HomeKit home with a home hub (Apple TV or HomePod).
+- A HomeKit outlet or switch with an on/off power control.
+- Xcode 27 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen), and an
+  Apple Developer account. Runs on macOS through Mac Catalyst, and on iPhone and
+  iPad running iOS 17 or later.
 
 ## Build
 
@@ -36,14 +47,22 @@ xcodegen generate
 open RLS.xcodeproj
 ```
 
-HomeKit on Mac Catalyst requires **development** signing because Developer ID
-profiles don't support it. Your Mac must be registered as a device in your
-developer account. On first run, let Xcode register it, or run:
+HomeKit on Mac Catalyst needs **development** signing, because Developer ID
+profiles don't support it. Your Mac must also be registered as a device in
+your developer account. Let Xcode register it on first run, or run:
 
 ```sh
 xcodebuild -scheme RLS -destination 'platform=macOS,variant=Mac Catalyst' \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 ```
+
+The scheduling logic has unit tests that run on the iOS Simulator:
+
+```sh
+xcodebuild -scheme RLS -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+```
+
+The app icon is drawn by `Tools/draw_icon.py`.
 
 ## License
 

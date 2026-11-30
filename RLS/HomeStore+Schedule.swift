@@ -24,7 +24,7 @@ enum ScheduleError: LocalizedError {
         switch self {
         case .outletNotFound: "The selected outlet is no longer in HomeKit."
         case .noPowerCharacteristic: "The selected service has no power-state characteristic."
-        case .noSlots: "Add at least one time slot."
+        case .noSlots: "Add a time slot and tick at least one day."
         }
     }
 }
@@ -48,7 +48,7 @@ extension HomeStore {
     /// Deletes this outlet's app-made automations, then writes a fresh randomized week.
     @discardableResult
     func createSchedule(serviceID: UUID, settings: ScheduleSettings) async throws -> [PlannedFire] {
-        guard !settings.slots.isEmpty else { throw ScheduleError.noSlots }
+        guard settings.slots.contains(where: { !$0.weekdays.isEmpty }) else { throw ScheduleError.noSlots }
         guard let (home, service) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
         guard let power = Self.powerCharacteristic(of: service) else { throw ScheduleError.noPowerCharacteristic }
 
