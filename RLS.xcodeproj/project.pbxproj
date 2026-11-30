@@ -10,6 +10,7 @@
 		006E9ABDA5C53EE79E132F93 /* SchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E62B26A17058F52E794F97 /* SchedulePlan.swift */; };
 		1B546D3B952E9C9EE0B8CFEF /* SchedulePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CE7F6C03B8132B3B1C0F2B7 /* SchedulePlannerTests.swift */; };
 		25D4E31BDA1719C46D6EC562 /* HomeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBB3D8930B1F9F51F69096B /* HomeStore.swift */; };
+		4B835498D870C5831E824084 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = ADAB44EF2355F5E9A662D865 /* AppIcon.icon */; };
 		5AD2D525F938E69A667074D0 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF379542519EED0EE3A18F5 /* ContentView.swift */; };
 		7374E3388A6EB3D8FE4B6489 /* SchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E62B26A17058F52E794F97 /* SchedulePlan.swift */; };
 		C3080B363FE7B240D50A3CE4 /* HomeStore+Schedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */; };
@@ -28,6 +29,7 @@
 		4F72EBA93EAB5AC3FA655CCD /* TimeOfDayPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeOfDayPicker.swift; sourceTree = "<group>"; };
 		7CE7F6C03B8132B3B1C0F2B7 /* SchedulePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulePlannerTests.swift; sourceTree = "<group>"; };
 		8EF379542519EED0EE3A18F5 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		ADAB44EF2355F5E9A662D865 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		AE381BCBB611BB3046936EBE /* RLS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RLS.entitlements; sourceTree = "<group>"; };
 		C7BC4011752DE2B341E6CE0B /* RLSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RLSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -36,6 +38,7 @@
 		4EE147E82B91C9F3D954F1A1 /* RLS */ = {
 			isa = PBXGroup;
 			children = (
+				ADAB44EF2355F5E9A662D865 /* AppIcon.icon */,
 				8EF379542519EED0EE3A18F5 /* ContentView.swift */,
 				4CBB3D8930B1F9F51F69096B /* HomeStore.swift */,
 				0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */,
@@ -108,6 +111,7 @@
 			buildConfigurationList = 72AF4ADCD3681C978BDC0D59 /* Build configuration list for PBXNativeTarget "RLS" */;
 			buildPhases = (
 				12E3308CA8DA8513D7E7F38D /* Sources */,
+				AA166FBDF40ADA243FEBAC98 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -153,6 +157,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AA166FBDF40ADA243FEBAC98 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4B835498D870C5831E824084 /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		12E3308CA8DA8513D7E7F38D /* Sources */ = {
