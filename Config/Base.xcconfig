@@ -1,0 +1,6 @@
+// Shared build settings. Per-developer signing lives in Local.xcconfig (git-ignored).
+// Copy Local.xcconfig.example to Local.xcconfig and set your team ID.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+
+#include? "Local.xcconfig"
