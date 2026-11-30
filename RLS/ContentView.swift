@@ -18,7 +18,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("RLS")
+                .navigationTitle("Random Light Switch")
                 .toolbar {
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         Task { await store.refreshValues() }
@@ -41,24 +41,10 @@ struct ContentView: View {
             ContentUnavailableView("No homes", systemImage: "house")
         } else {
             Form {
+                outletSection(selectedService)
                 if let selected = selectedService {
-                    outletSection(selected)
                     scheduleSection(selected)
                     triggersSection(selected)
-                }
-                ForEach(store.homes) { home in
-                    Section {
-                        if home.services.isEmpty {
-                            Text("No outlets or switches found").foregroundStyle(.secondary)
-                        }
-                        ForEach(home.services) { service in
-                            row(service, automations: home.triggers.filter { $0.serviceID == service.id }.count)
-                        }
-                    } header: {
-                        Text("Choose outlet · " + home.name + (home.isPrimary ? " (primary)" : ""))
-                    } footer: {
-                        Text(home.hubState)
-                    }
                 }
             }
             .formStyle(.grouped)
@@ -72,18 +58,52 @@ struct ContentView: View {
 
     // MARK: Sections
 
-    private func outletSection(_ service: PowerService) -> some View {
-        Section("Outlet") {
-            Toggle(isOn: Binding(
-                get: { service.isOn ?? false },
-                set: { on in run { try await store.setPower(serviceID: service.id, on: on) } }
-            )) {
-                VStack(alignment: .leading) {
-                    Text(service.serviceName)
-                    Text("\(service.accessoryName) · \(service.roomName)").font(.caption).foregroundStyle(.secondary)
+    private func outletSection(_ selected: PowerService?) -> some View {
+        Section {
+            Picker("Outlet", selection: $selectedServiceID) {
+                if selected == nil {
+                    Text("Choose…").tag("")
+                }
+                ForEach(store.homes) { home in
+                    if store.homes.count > 1 {
+                        Section(home.name) { outletOptions(home) }
+                    } else {
+                        outletOptions(home)
+                    }
                 }
             }
-            .disabled(!service.isReachable)
+            .pickerStyle(.menu)
+
+            if let service = selected {
+                Toggle(isOn: Binding(
+                    get: { service.isOn ?? false },
+                    set: { on in run { try await store.setPower(serviceID: service.id, on: on) } }
+                )) {
+                    VStack(alignment: .leading) {
+                        Text("Power")
+                        Text(service.isReachable
+                             ? "\(service.accessoryName) · \(service.roomName)"
+                             : "\(service.accessoryName) is unreachable")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!service.isReachable)
+            }
+        } header: {
+            Text("Outlet")
+        } footer: {
+            Text(store.homes.map { $0.name + ": " + $0.hubState }.joined(separator: " · "))
+        }
+    }
+
+    @ViewBuilder
+    private func outletOptions(_ home: HomeSummary) -> some View {
+        ForEach(home.services) { service in
+            let count = home.triggers.filter { $0.serviceID == service.id }.count
+            Text(service.serviceName
+                 + " — \(service.accessoryName), \(service.roomName)"
+                 + (count > 0 ? " · \(count) automations" : ""))
+                .tag(service.id.uuidString)
         }
     }
 
@@ -170,40 +190,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Automations (\(triggers.count))")
-        }
-    }
-
-    private func row(_ service: PowerService, automations: Int) -> some View {
-        Button {
-            selectedServiceID = service.id.uuidString
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(service.serviceName).font(.body)
-                    Text("\(service.accessoryName) · \(service.roomName) · \(service.kind.rawValue)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if automations > 0 {
-                    Text("\(automations) automations").font(.caption).foregroundStyle(.secondary)
-                }
-                stateBadge(service)
-                if service.id.uuidString == selectedServiceID {
-                    Image(systemName: "checkmark").foregroundStyle(.tint)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func stateBadge(_ service: PowerService) -> some View {
-        if !service.isReachable {
-            Text("Unreachable").font(.caption).foregroundStyle(.orange)
-        } else if let isOn = service.isOn {
-            Text(isOn ? "On" : "Off").font(.caption).foregroundStyle(isOn ? .green : .secondary)
         }
     }
 
