@@ -8,9 +8,30 @@ enum PowerAction: String, CaseIterable, Codable, Sendable {
 
 /// One on/off pair. If `offMinute <= onMinute` the slot runs past midnight (off fires the next day).
 struct TimeSlot: Identifiable, Hashable, Codable, Sendable {
+    static let allWeekdays: Set<Int> = Set(1...7)
+
     var id = UUID()
     var onMinute: Int      // minutes after midnight
     var offMinute: Int
+    /// Days the slot switches on (Calendar convention: 1 = Sunday … 7 = Saturday).
+    /// For an overnight slot the off fires the following morning.
+    var weekdays: Set<Int> = TimeSlot.allWeekdays
+
+    init(id: UUID = UUID(), onMinute: Int, offMinute: Int, weekdays: Set<Int> = TimeSlot.allWeekdays) {
+        self.id = id
+        self.onMinute = onMinute
+        self.offMinute = offMinute
+        self.weekdays = weekdays
+    }
+
+    // Slots saved before weekdays existed decode as "every day".
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        onMinute = try c.decode(Int.self, forKey: .onMinute)
+        offMinute = try c.decode(Int.self, forKey: .offMinute)
+        weekdays = try c.decodeIfPresent(Set<Int>.self, forKey: .weekdays) ?? TimeSlot.allWeekdays
+    }
 
     var isOvernight: Bool { offMinute <= onMinute }
     /// Off time measured from the start of the on-day (may exceed 1440).
@@ -48,7 +69,7 @@ enum SchedulePlanner {
     static func plan<R: RandomNumberGenerator>(_ s: ScheduleSettings, using rng: inout R) -> [PlannedFire] {
         var result: [PlannedFire] = []
         for (index, slot) in s.slots.enumerated() {
-            for baseWeekday in 1...7 {
+            for baseWeekday in slot.weekdays.sorted() {
                 for action in PowerAction.allCases {
                     let base = action == .on ? slot.onMinute : slot.offMinuteFromOnDay
                     let offset = Int.random(in: s.offsetRange, using: &rng)
@@ -81,15 +102,21 @@ enum SchedulePlanner {
             (i: i, start: slot.onMinute + r.lowerBound, latestOn: slot.onMinute + r.upperBound,
              earliestOff: slot.offMinuteFromOnDay + r.lowerBound, end: slot.offMinuteFromOnDay + r.upperBound)
         }
+        for (i, slot) in s.slots.enumerated() where slot.weekdays.isEmpty {
+            out.append("Slot \(i + 1) has no days ticked, so it creates nothing.")
+        }
         for sp in spans where sp.earliestOff <= sp.latestOn {
             out.append("Slot \(sp.i + 1): on and off are closer than the window, so off may fire before on.")
         }
-        // Pairwise overlap on a repeating 1440-minute day.
+        // Pairwise overlap: b shifted by `day` days overlaps a in time, on a day both actually run.
         for a in spans {
             for b in spans where b.i > a.i {
+                let daysA = s.slots[a.i].weekdays, daysB = s.slots[b.i].weekdays
                 let overlaps = (-1...1).contains { day in
                     let bs = b.start + day * 1440, be = b.end + day * 1440
-                    return a.start <= be && bs <= a.end
+                    guard a.start <= be && bs <= a.end else { return false }
+                    // b on weekday w+day lines up with a on weekday w.
+                    return daysA.contains { w in daysB.contains(((w - 1 + day) % 7 + 7) % 7 + 1) }
                 }
                 if overlaps { out.append("Slots \(a.i + 1) and \(b.i + 1) overlap.") }
             }

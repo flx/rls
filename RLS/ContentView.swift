@@ -92,24 +92,28 @@ struct ContentView: View {
         let current = settings(slots.wrappedValue)
         return Section {
             ForEach(slots) { $slot in
-                HStack {
-                    TimeOfDayPicker(label: "On", minutes: $slot.onMinute)
-                    Spacer()
-                    TimeOfDayPicker(label: "Off", minutes: $slot.offMinute)
-                    if slot.isOvernight {
-                        Text("next day").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        TimeOfDayPicker(label: "On", minutes: $slot.onMinute)
+                        Spacer()
+                        TimeOfDayPicker(label: "Off", minutes: $slot.offMinute)
+                        if slot.isOvernight {
+                            Text("next day").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button("Remove slot", systemImage: "minus.circle", role: .destructive) {
+                            slots.wrappedValue.removeAll { $0.id == slot.id }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .disabled(slots.wrappedValue.count == 1)
                     }
-                    Button("Remove slot", systemImage: "minus.circle", role: .destructive) {
-                        slots.wrappedValue.removeAll { $0.id == slot.id }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .disabled(slots.wrappedValue.count == 1)
+                    WeekdayPicker(weekdays: $slot.weekdays)
                 }
+                .padding(.vertical, 2)
             }
             Button("Add time slot", systemImage: "plus.circle") {
                 let last = slots.wrappedValue.last ?? Self.defaultSlot
-                slots.wrappedValue.append(TimeSlot(onMinute: (last.offMinute + 60) % 1440, offMinute: (last.offMinute + 120) % 1440))
+                slots.wrappedValue.append(TimeSlot(onMinute: (last.offMinute + 60) % 1440, offMinute: (last.offMinute + 120) % 1440, weekdays: last.weekdays))
             }
             .buttonStyle(.borderless)
 
@@ -136,7 +140,7 @@ struct ContentView: View {
             Text("Schedule for \(service.serviceName)")
         } footer: {
             let r = current.offsetRange
-            Text("Every day, each on and off fires once between \(r.lowerBound) and +\(r.upperBound) min of its time (\(current.slots.count * 14) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes.")
+            Text("On each ticked day, each on and off fires once between \(r.lowerBound) and +\(r.upperBound) min of its time (\(current.slots.reduce(0) { $0 + $1.weekdays.count * 2 }) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes.")
         }
     }
 

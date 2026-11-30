@@ -70,6 +70,48 @@ final class SchedulePlannerTests: XCTestCase {
         XCTAssertEqual(SchedulePlanner.problems(s), ["Slots 1 and 2 overlap."])
     }
 
+    // MARK: Weekday selection
+
+    func testOnlyTickedWeekdays() {
+        let weekdays: Set<Int> = [2, 3, 4, 5, 6]   // Mon–Fri
+        let s = settings([TimeSlot(onMinute: 7 * 60, offMinute: 8 * 60, weekdays: weekdays)])
+        let plan = SchedulePlanner.plan(s)
+        XCTAssertEqual(plan.count, 10)
+        XCTAssertEqual(Set(plan.map(\.weekday)), weekdays)
+    }
+
+    func testOvernightSingleDayFiresOffNextMorning() {
+        let s = settings([TimeSlot(onMinute: 22 * 60, offMinute: 60, weekdays: [6])], window: 0, before: 0)  // Fri night
+        let plan = SchedulePlanner.plan(s)
+        XCTAssertEqual(plan.map { [$0.weekday, $0.hour] }, [[6, 22], [7, 1]])  // Fri 22:00 on, Sat 01:00 off
+    }
+
+    func testNoDaysCreatesNothingAndWarns() {
+        let s = settings([TimeSlot(onMinute: 7 * 60, offMinute: 8 * 60, weekdays: [])])
+        XCTAssertTrue(SchedulePlanner.plan(s).isEmpty)
+        XCTAssertEqual(SchedulePlanner.problems(s), ["Slot 1 has no days ticked, so it creates nothing."])
+    }
+
+    func testSameTimesOnDisjointDaysDoNotOverlap() {
+        let s = settings([TimeSlot(onMinute: 18 * 60, offMinute: 21 * 60, weekdays: [2, 3, 4, 5, 6]),
+                          TimeSlot(onMinute: 19 * 60, offMinute: 23 * 60, weekdays: [1, 7])])
+        XCTAssertTrue(SchedulePlanner.problems(s).isEmpty)
+    }
+
+    func testOvernightOverlapsNextDaysEarlySlot() {
+        // Fri 23:00 → Sat 01:00 overlaps a Saturday 00:30 slot, but not a Sunday one.
+        let fri = TimeSlot(onMinute: 23 * 60, offMinute: 60, weekdays: [6])
+        XCTAssertEqual(SchedulePlanner.problems(settings([fri, TimeSlot(onMinute: 30, offMinute: 3 * 60, weekdays: [7])])),
+                       ["Slots 1 and 2 overlap."])
+        XCTAssertTrue(SchedulePlanner.problems(settings([fri, TimeSlot(onMinute: 30, offMinute: 3 * 60, weekdays: [1])])).isEmpty)
+    }
+
+    func testOldSavedSlotsDecodeAsEveryDay() throws {
+        let json = #"[{"id":"\#(UUID().uuidString)","onMinute":60,"offMinute":120}]"#
+        let slots = try JSONDecoder().decode([TimeSlot].self, from: Data(json.utf8))
+        XCTAssertEqual(slots.first?.weekdays, Set(1...7))
+    }
+
     func testDetectsSlotShorterThanWindow() {
         let s = settings([TimeSlot(onMinute: 18 * 60, offMinute: 18 * 60 + 15)])
         XCTAssertEqual(SchedulePlanner.problems(s).count, 1)

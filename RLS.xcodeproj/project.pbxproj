@@ -13,6 +13,7 @@
 		4B835498D870C5831E824084 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = ADAB44EF2355F5E9A662D865 /* AppIcon.icon */; };
 		5AD2D525F938E69A667074D0 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF379542519EED0EE3A18F5 /* ContentView.swift */; };
 		7374E3388A6EB3D8FE4B6489 /* SchedulePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E62B26A17058F52E794F97 /* SchedulePlan.swift */; };
+		BC815DB20A04FF4EDCD6BC87 /* WeekdayPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB7B587A430B74F54BCC817 /* WeekdayPicker.swift */; };
 		C3080B363FE7B240D50A3CE4 /* HomeStore+Schedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */; };
 		F2495023CEA02862FE093B46 /* RLSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 297D51223668EB4044A25CCD /* RLSApp.swift */; };
 		F3ED491A865343A3B680CE08 /* TimeOfDayPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F72EBA93EAB5AC3FA655CCD /* TimeOfDayPicker.swift */; };
@@ -27,6 +28,7 @@
 		4603C135FFFA7CF9393566AB /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		4CBB3D8930B1F9F51F69096B /* HomeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeStore.swift; sourceTree = "<group>"; };
 		4F72EBA93EAB5AC3FA655CCD /* TimeOfDayPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeOfDayPicker.swift; sourceTree = "<group>"; };
+		6EB7B587A430B74F54BCC817 /* WeekdayPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekdayPicker.swift; sourceTree = "<group>"; };
 		7CE7F6C03B8132B3B1C0F2B7 /* SchedulePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulePlannerTests.swift; sourceTree = "<group>"; };
 		8EF379542519EED0EE3A18F5 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		ADAB44EF2355F5E9A662D865 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -47,6 +49,7 @@
 				297D51223668EB4044A25CCD /* RLSApp.swift */,
 				14E62B26A17058F52E794F97 /* SchedulePlan.swift */,
 				4F72EBA93EAB5AC3FA655CCD /* TimeOfDayPicker.swift */,
+				6EB7B587A430B74F54BCC817 /* WeekdayPicker.swift */,
 			);
 			path = RLS;
 			sourceTree = "<group>";
@@ -180,6 +183,7 @@
 				F2495023CEA02862FE093B46 /* RLSApp.swift in Sources */,
 				006E9ABDA5C53EE79E132F93 /* SchedulePlan.swift in Sources */,
 				F3ED491A865343A3B680CE08 /* TimeOfDayPicker.swift in Sources */,
+				BC815DB20A04FF4EDCD6BC87 /* WeekdayPicker.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
