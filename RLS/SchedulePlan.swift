@@ -1,16 +1,28 @@
 import Foundation
 
 /// Pure scheduling logic (no HomeKit), so it can be tested in isolation.
-enum PowerAction: String, CaseIterable, Sendable {
+enum PowerAction: String, CaseIterable, Codable, Sendable {
     case on = "On"
     case off = "Off"
 }
 
+/// One on/off pair. If `offMinute <= onMinute` the slot runs past midnight (off fires the next day).
+struct TimeSlot: Identifiable, Hashable, Codable, Sendable {
+    var id = UUID()
+    var onMinute: Int      // minutes after midnight
+    var offMinute: Int
+
+    var isOvernight: Bool { offMinute <= onMinute }
+    /// Off time measured from the start of the on-day (may exceed 1440).
+    var offMinuteFromOnDay: Int { isOvernight ? offMinute + 1440 : offMinute }
+}
+
 struct PlannedFire: Hashable, Sendable {
     let action: PowerAction
-    /// Weekday the base time belongs to (Calendar convention: 1 = Sunday … 7 = Saturday).
+    let slot: Int            // index into the slot list
+    /// Weekday the slot starts on (Calendar convention: 1 = Sunday … 7 = Saturday).
     let baseWeekday: Int
-    /// Weekday the trigger actually fires on (differs from baseWeekday if jitter crosses midnight).
+    /// Weekday the trigger actually fires on (differs if the slot or jitter crosses midnight).
     let weekday: Int
     let hour: Int
     let minute: Int
@@ -19,30 +31,32 @@ struct PlannedFire: Hashable, Sendable {
 }
 
 struct ScheduleSettings: Sendable {
-    var onMinute: Int          // minutes after midnight
-    var offMinute: Int
+    var slots: [TimeSlot]
     var windowMinutes: Int     // total width of the random window
     var minutesBefore: Int     // how far the window starts before the base time
 
     /// Allowed offsets in whole minutes, e.g. window 20, before 5 -> -5...15.
     var offsetRange: ClosedRange<Int> {
-        let before = min(max(minutesBefore, 0), windowMinutes)
-        return -before...(windowMinutes - before)
+        let window = max(windowMinutes, 0)
+        let before = min(max(minutesBefore, 0), window)
+        return -before...(window - before)
     }
 }
 
 enum SchedulePlanner {
-    /// One on- and one off-fire per weekday, each at base time + a random whole-minute offset.
+    /// For every slot and weekday: one on- and one off-fire at base time + random whole-minute offset.
     static func plan<R: RandomNumberGenerator>(_ s: ScheduleSettings, using rng: inout R) -> [PlannedFire] {
         var result: [PlannedFire] = []
-        for baseWeekday in 1...7 {
-            for action in PowerAction.allCases {
-                let base = action == .on ? s.onMinute : s.offMinute
-                let offset = Int.random(in: s.offsetRange, using: &rng)
-                result.append(fire(action: action, baseWeekday: baseWeekday, minuteOfDay: base + offset))
+        for (index, slot) in s.slots.enumerated() {
+            for baseWeekday in 1...7 {
+                for action in PowerAction.allCases {
+                    let base = action == .on ? slot.onMinute : slot.offMinuteFromOnDay
+                    let offset = Int.random(in: s.offsetRange, using: &rng)
+                    result.append(fire(action: action, slot: index, baseWeekday: baseWeekday, minuteOfDay: base + offset))
+                }
             }
         }
-        return result.sorted { $0.minuteOfWeek < $1.minuteOfWeek }
+        return result.sorted { ($0.minuteOfWeek, $0.action == .on ? 0 : 1) < ($1.minuteOfWeek, $1.action == .on ? 0 : 1) }
     }
 
     static func plan(_ s: ScheduleSettings) -> [PlannedFire] {
@@ -51,11 +65,36 @@ enum SchedulePlanner {
     }
 
     /// Normalises a possibly out-of-range minute-of-day (negative or >= 1440) onto the right weekday.
-    static func fire(action: PowerAction, baseWeekday: Int, minuteOfDay: Int) -> PlannedFire {
+    static func fire(action: PowerAction, slot: Int = 0, baseWeekday: Int, minuteOfDay: Int) -> PlannedFire {
         let dayShift = Int((Double(minuteOfDay) / 1440).rounded(.down))
         let m = minuteOfDay - dayShift * 1440
         let weekday = ((baseWeekday - 1 + dayShift) % 7 + 7) % 7 + 1
-        return PlannedFire(action: action, baseWeekday: baseWeekday, weekday: weekday, hour: m / 60, minute: m % 60)
+        return PlannedFire(action: action, slot: slot, baseWeekday: baseWeekday, weekday: weekday, hour: m / 60, minute: m % 60)
+    }
+
+    /// Human-readable problems: a slot whose off can come before its on, or slots whose windows interleave.
+    static func problems(_ s: ScheduleSettings) -> [String] {
+        let r = s.offsetRange
+        var out: [String] = []
+        // Interval each slot can occupy, measured from the on-day's midnight.
+        let spans = s.slots.enumerated().map { i, slot in
+            (i: i, start: slot.onMinute + r.lowerBound, latestOn: slot.onMinute + r.upperBound,
+             earliestOff: slot.offMinuteFromOnDay + r.lowerBound, end: slot.offMinuteFromOnDay + r.upperBound)
+        }
+        for sp in spans where sp.earliestOff <= sp.latestOn {
+            out.append("Slot \(sp.i + 1): on and off are closer than the window, so off may fire before on.")
+        }
+        // Pairwise overlap on a repeating 1440-minute day.
+        for a in spans {
+            for b in spans where b.i > a.i {
+                let overlaps = (-1...1).contains { day in
+                    let bs = b.start + day * 1440, be = b.end + day * 1440
+                    return a.start <= be && bs <= a.end
+                }
+                if overlaps { out.append("Slots \(a.i + 1) and \(b.i + 1) overlap.") }
+            }
+        }
+        return out
     }
 
     static let weekdaySymbols = Calendar(identifier: .gregorian).shortWeekdaySymbols  // index 0 = Sunday

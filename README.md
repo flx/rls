@@ -15,14 +15,16 @@ a schedule.
 
 ## How the schedule is stored
 
-Re-roll writes 14 `HMEventTrigger`s, one on and one off for each weekday. Each has an
+Each outlet has one or more time slots (on/off pairs; a slot may run past midnight).
+Re-roll writes 14 `HMEventTrigger`s per slot, one on and one off for each weekday. Each has an
 `HMCalendarEvent` (hour:minute) and a single-weekday recurrence, which should be the same kind
 of time-of-day automation the Home app creates (unverified). The times are wall-clock, so DST
 doesn't shift them. Apple deprecated `HMTimerTrigger`'s time zone in favour of this.
 Two action sets ("RLS <outlet> On/Off") hold the power writes; the Home app is expected
 to show these as scenes.
 
-Everything named `RLS …` in the home is owned by the app and is deleted on re-roll.
+Items named `RLS …` are owned by the app. Re-roll for an outlet deletes only the owned
+items whose action writes that outlet's power state, so each outlet keeps its own schedule.
 A full week repeats every week until you re-roll.
 
 ## Build
