@@ -17,13 +17,19 @@ a schedule.
 
 ```sh
 brew install xcodegen      # once
+cp Config/Local.xcconfig.example Config/Local.xcconfig   # then set DEVELOPMENT_TEAM
 xcodegen generate
 open RLS.xcodeproj
 ```
 
-In Xcode, open Signing & Capabilities and choose your team. HomeKit on Mac
-Catalyst requires **development** signing because Developer ID profiles don't
-support it. Run the "My Mac (Mac Catalyst)" destination or an iPhone.
+HomeKit on Mac Catalyst requires **development** signing because Developer ID
+profiles don't support it. Your Mac must be registered as a device in your
+developer account. On first run, let Xcode register it, or run:
+
+```sh
+xcodebuild -scheme RLS -destination 'platform=macOS,variant=Mac Catalyst' \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+```
 
 ## License
 
