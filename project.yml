@@ -15,6 +15,9 @@ targets:
     type: application
     platform: iOS
     sources: [RLS]
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     entitlements:
       path: RLS/RLS.entitlements
       properties:
@@ -39,7 +42,5 @@ targets:
         SUPPORTS_MACCATALYST: YES
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
-        CODE_SIGN_STYLE: Automatic
+        # Signing (team, style) comes from Config/Base.xcconfig + git-ignored Config/Local.xcconfig.
         # Development signing only (Developer ID profiles don't support HomeKit on Catalyst).
-        # Set your team in Xcode > Signing & Capabilities, or here.
-        DEVELOPMENT_TEAM: ""

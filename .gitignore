@@ -4,3 +4,4 @@ DerivedData/
 build/
 *.xcuserstate
 .claude/
+Config/Local.xcconfig

@@ -16,6 +16,7 @@
 		072E4554EFF4E49D62C12661 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		242A7768BC1CA8841EA29EF9 /* RLS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RLS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		297D51223668EB4044A25CCD /* RLSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RLSApp.swift; sourceTree = "<group>"; };
+		4603C135FFFA7CF9393566AB /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		4CBB3D8930B1F9F51F69096B /* HomeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeStore.swift; sourceTree = "<group>"; };
 		8EF379542519EED0EE3A18F5 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AE381BCBB611BB3046936EBE /* RLS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RLS.entitlements; sourceTree = "<group>"; };
@@ -37,6 +38,7 @@
 		5B41182F7C7224C49FDA21A8 = {
 			isa = PBXGroup;
 			children = (
+				C79008F9A0A49F48E97BECF1 /* Config */,
 				4EE147E82B91C9F3D954F1A1 /* RLS */,
 				AE5711D562EC34A7E0779831 /* Products */,
 			);
@@ -48,6 +50,14 @@
 				242A7768BC1CA8841EA29EF9 /* RLS.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		C79008F9A0A49F48E97BECF1 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				4603C135FFFA7CF9393566AB /* Base.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -80,7 +90,6 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					E5150CFF9B90BA2D542A81C4 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -185,13 +194,11 @@
 		};
 		3689716D8C7082EB6E9B24E2 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4603C135FFFA7CF9393566AB /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = RLS/RLS.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CODE_SIGN_STYLE = Automatic;
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
-				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = RLS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -265,13 +272,11 @@
 		};
 		B179F50B96176C34776F5C73 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4603C135FFFA7CF9393566AB /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = RLS/RLS.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CODE_SIGN_STYLE = Automatic;
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
-				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = RLS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
