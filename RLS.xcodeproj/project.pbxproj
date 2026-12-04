@@ -17,6 +17,7 @@
 		C3080B363FE7B240D50A3CE4 /* HomeStore+Schedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */; };
 		F2495023CEA02862FE093B46 /* RLSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 297D51223668EB4044A25CCD /* RLSApp.swift */; };
 		F3ED491A865343A3B680CE08 /* TimeOfDayPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F72EBA93EAB5AC3FA655CCD /* TimeOfDayPicker.swift */; };
+		FB7ECBB8466475B5D6EE3218 /* DayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3779F850F569DB441719DADF /* DayView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +26,7 @@
 		14E62B26A17058F52E794F97 /* SchedulePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulePlan.swift; sourceTree = "<group>"; };
 		242A7768BC1CA8841EA29EF9 /* RLS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RLS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		297D51223668EB4044A25CCD /* RLSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RLSApp.swift; sourceTree = "<group>"; };
+		3779F850F569DB441719DADF /* DayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayView.swift; sourceTree = "<group>"; };
 		4603C135FFFA7CF9393566AB /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		4CBB3D8930B1F9F51F69096B /* HomeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeStore.swift; sourceTree = "<group>"; };
 		4F72EBA93EAB5AC3FA655CCD /* TimeOfDayPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeOfDayPicker.swift; sourceTree = "<group>"; };
@@ -42,6 +44,7 @@
 			children = (
 				ADAB44EF2355F5E9A662D865 /* AppIcon.icon */,
 				8EF379542519EED0EE3A18F5 /* ContentView.swift */,
+				3779F850F569DB441719DADF /* DayView.swift */,
 				4CBB3D8930B1F9F51F69096B /* HomeStore.swift */,
 				0869C14C88D8BF6DECA30F70 /* HomeStore+Schedule.swift */,
 				072E4554EFF4E49D62C12661 /* Info.plist */,
@@ -178,6 +181,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5AD2D525F938E69A667074D0 /* ContentView.swift in Sources */,
+				FB7ECBB8466475B5D6EE3218 /* DayView.swift in Sources */,
 				C3080B363FE7B240D50A3CE4 /* HomeStore+Schedule.swift in Sources */,
 				25D4E31BDA1719C46D6EC562 /* HomeStore.swift in Sources */,
 				F2495023CEA02862FE093B46 /* RLSApp.swift in Sources */,

@@ -39,6 +39,13 @@ struct ContentView: View {
             ContentUnavailableView("No homes", systemImage: "house")
         } else {
             Form {
+                Section {
+                    DayView(homes: store.homes, selectedServiceID: $selectedServiceID)
+                } header: {
+                    Text("Day view")
+                } footer: {
+                    Text("When each outlet is on, from its enabled automations in HomeKit. Click an outlet to configure it.")
+                }
                 outletSection(selectedService)
                 if let selected = selectedService {
                     scheduleSection(selected)

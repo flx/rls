@@ -228,3 +228,59 @@ struct Reconciliation: Sendable {
         return r
     }
 }
+
+// MARK: - Day view
+
+/// One switch event of an outlet in the weekly cycle.
+struct SwitchEvent: Hashable, Sendable {
+    let weekday: Int         // 1 = Sunday
+    let minuteOfDay: Int
+    let action: PowerAction
+
+    var minuteOfWeek: Int { (weekday - 1) * 1440 + minuteOfDay }
+}
+
+/// A stretch of one day during which the outlet is on: [start, end) in minutes after midnight.
+struct OnSegment: Hashable, Sendable {
+    let weekday: Int
+    let start: Int
+    let end: Int
+}
+
+enum DaySchedule {
+    static let minutesPerWeek = 7 * 1440
+
+    /// Replays the week's on/off events (which repeat every week) and returns the on-stretches,
+    /// split at midnight. The state at the start of the week is the state after the week's last event.
+    static func onSegments(_ events: [SwitchEvent]) -> [OnSegment] {
+        let sorted = events.sorted { ($0.minuteOfWeek, $0.action == .off ? 0 : 1) < ($1.minuteOfWeek, $1.action == .off ? 0 : 1) }
+        guard let last = sorted.last else { return [] }
+        guard sorted.contains(where: { $0.action == .off }) else {
+            return (1...7).map { OnSegment(weekday: $0, start: 0, end: 1440) }   // only "on": always on
+        }
+        guard sorted.contains(where: { $0.action == .on }) else { return [] }
+
+        var spans: [(Int, Int)] = []          // minute-of-week ranges
+        var onSince: Int? = last.action == .on ? 0 : nil
+        for e in sorted {
+            switch e.action {
+            case .on where onSince == nil: onSince = e.minuteOfWeek
+            case .off: if let start = onSince { spans.append((start, e.minuteOfWeek)); onSince = nil }
+            default: break
+            }
+        }
+        if let start = onSince { spans.append((start, minutesPerWeek)) }
+
+        var out: [OnSegment] = []
+        for (start, end) in spans where end > start {
+            var t = start
+            while t < end {
+                let day = t / 1440
+                let dayEnd = min(end, (day + 1) * 1440)
+                out.append(OnSegment(weekday: day + 1, start: t - day * 1440, end: dayEnd - day * 1440))
+                t = dayEnd
+            }
+        }
+        return out
+    }
+}
