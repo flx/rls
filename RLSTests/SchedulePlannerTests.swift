@@ -210,6 +210,42 @@ final class SchedulePlannerTests: XCTestCase {
         XCTAssertEqual(r.callCount, 2)
     }
 
+    // MARK: Day view
+
+    private func ev(_ day: Int, _ h: Int, _ m: Int, _ a: PowerAction) -> SwitchEvent {
+        SwitchEvent(weekday: day, minuteOfDay: h * 60 + m, action: a)
+    }
+
+    func testSimpleEveningSegment() {
+        let segs = DaySchedule.onSegments([ev(2, 18, 2, .on), ev(2, 21, 7, .off)])
+        XCTAssertEqual(segs, [OnSegment(weekday: 2, start: 18 * 60 + 2, end: 21 * 60 + 7)])
+    }
+
+    func testOvernightSplitsAtMidnight() {
+        let segs = DaySchedule.onSegments([ev(6, 22, 0, .on), ev(7, 1, 0, .off)])  // Fri 22:00 → Sat 01:00
+        XCTAssertEqual(segs, [OnSegment(weekday: 6, start: 1320, end: 1440), OnSegment(weekday: 7, start: 0, end: 60)])
+    }
+
+    func testWrapsAroundTheWeek() {
+        let segs = DaySchedule.onSegments([ev(7, 23, 0, .on), ev(1, 0, 30, .off)])  // Sat 23:00 → Sun 00:30
+        XCTAssertEqual(Set(segs), [OnSegment(weekday: 1, start: 0, end: 30), OnSegment(weekday: 7, start: 1380, end: 1440)])
+    }
+
+    func testOnlyOnMeansAlwaysOnAndOnlyOffMeansNever() {
+        XCTAssertEqual(DaySchedule.onSegments([ev(3, 8, 0, .on)]).count, 7)
+        XCTAssertTrue(DaySchedule.onSegments([ev(3, 8, 0, .off)]).isEmpty)
+        XCTAssertTrue(DaySchedule.onSegments([]).isEmpty)
+    }
+
+    func testPlannedWeekRoundTripsToSegments() {
+        let s = settings([morning, evening], window: 0, before: 0)
+        let events = SchedulePlanner.plan(s).map { SwitchEvent(weekday: $0.weekday, minuteOfDay: $0.hour * 60 + $0.minute, action: $0.action) }
+        let segs = DaySchedule.onSegments(events)
+        XCTAssertEqual(segs.count, 14)
+        XCTAssertTrue(segs.contains(OnSegment(weekday: 4, start: 6 * 60 + 30, end: 7 * 60 + 30)))
+        XCTAssertTrue(segs.contains(OnSegment(weekday: 4, start: 18 * 60, end: 21 * 60)))
+    }
+
     func testDetectsSlotShorterThanWindow() {
         let s = settings([TimeSlot(onMinute: 18 * 60, offMinute: 18 * 60 + 15)])
         XCTAssertEqual(SchedulePlanner.problems(s).count, 1)
