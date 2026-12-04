@@ -161,7 +161,7 @@ struct ContentView: View {
         } header: {
             Text("Schedule for \(service.serviceName)")
         } footer: {
-            Text("On each ticked day, each on and off fires once at a random minute inside its slot's window (\(current.automationCount) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes. Updates run in the background: you can switch to another outlet meanwhile, but keep the app open until they finish.")
+            Text("On each ticked day, each on and off fires once at a random minute inside its slot's window (\(current.automationCount) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes. Updates run in the background, so you can switch to another outlet meanwhile. Keep RLS as the front app until they finish: HomeKit pauses changes from apps in the background.")
         }
     }
 
@@ -201,6 +201,12 @@ struct ContentView: View {
     private func jobStatus(_ job: ScheduleJob?) -> some View {
         if let job {
             if job.isRunning {
+                Label(store.isAppActive
+                      ? "Keep RLS as the front app until this finishes: HomeKit only accepts changes from the active app."
+                      : "Paused: HomeKit only accepts changes from the active app. Continues when you switch back to RLS.",
+                      systemImage: store.isAppActive ? "info.circle" : "pause.circle")
+                    .font(.caption)
+                    .foregroundStyle(store.isAppActive ? Color.secondary : Color.orange)
                 if job.total > 0 {
                     ProgressView(value: Double(job.done), total: Double(job.total)) {
                         Text("\(job.phase) · \(job.done) of \(job.total)").font(.caption)
