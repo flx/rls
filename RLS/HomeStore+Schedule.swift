@@ -68,6 +68,10 @@ final class CallCounter {
                 return try await body()
             } catch {
                 let ns = error as NSError
+                // "Already exists" won't change on retry; let the caller deal with it.
+                if ns.domain == HMErrorDomain && ns.code == HMError.Code.alreadyExists.rawValue {
+                    throw HomeKitCallError(what: what, underlying: error)
+                }
                 if ns.domain == "HMFErrorDomain" && ns.code == 2 {
                     // The resign-active notification can arrive just after the rejection.
                     try await Task.sleep(nanoseconds: 500_000_000)
@@ -90,6 +94,11 @@ final class CallCounter {
 struct HomeKitCallError: LocalizedError {
     let what: String
     let underlying: Error
+
+    var isAlreadyExists: Bool {
+        let ns = underlying as NSError
+        return ns.domain == HMErrorDomain && ns.code == HMError.Code.alreadyExists.rawValue
+    }
 
     var errorDescription: String? {
         let ns = underlying as NSError
@@ -204,27 +213,43 @@ extension HomeStore {
         let clock = ContinuousClock(), started = clock.now
         let counter = CallCounter(store: self)
 
-        let owned = ownedItems(in: home, serviceID: serviceID)
+        let owned = ownedItems(in: home, serviceID: serviceID, serviceName: service.name)
 
-        // Keep one scene per action; any duplicates go.
+        // Keep one scene per action; reuse an empty one with the right name; duplicates go.
+        let sceneName = { (action: PowerAction) in "\(Self.namePrefix)\(service.name) · \(action.rawValue)" }
         var scenes: [PowerAction: HMActionSet] = [:]
+        var emptyScenes: [PowerAction: HMActionSet] = [:]
         var extraScenes: [HMActionSet] = []
         for set in owned.actionSets {
-            if let action = Self.target(of: set)?.action, scenes[action] == nil { scenes[action] = set } else { extraScenes.append(set) }
+            if let action = Self.target(of: set)?.action, scenes[action] == nil {
+                scenes[action] = set
+            } else if set.actions.isEmpty, let action = PowerAction.allCases.first(where: { sceneName($0) == set.name }),
+                      emptyScenes[action] == nil {
+                emptyScenes[action] = set
+            } else {
+                extraScenes.append(set)
+            }
         }
+        for (action, set) in emptyScenes where scenes[action] != nil { extraScenes.append(set) }
+        emptyScenes = emptyScenes.filter { scenes[$0.key] == nil }
 
         // Existing automations we can move: new-style name, one of our scenes, calendar event.
+        // Half-finished ones (no scene attached, or not enabled) are repaired while moving.
         var reusable: [TriggerKey: HMEventTrigger] = [:]
         var existing: [TriggerKey: FireTime] = [:]
+        var needsScene: Set<TriggerKey> = []
         var stale: [HMTrigger] = []
         for trigger in owned.triggers {
+            let linked = trigger.actionSets
             if let event = trigger as? HMEventTrigger,
                let key = TriggerKey(triggerName: trigger.name), reusable[key] == nil,
-               let scene = scenes[key.action], event.actionSets.count == 1, event.actionSets[0] === scene,
+               let scene = scenes[key.action] ?? emptyScenes[key.action],
+               linked.isEmpty || (linked.count == 1 && linked[0] === scene),
                let fire = (event.events.first as? HMCalendarEvent)?.fireDateComponents,
                let weekday = event.recurrences?.first?.weekday, event.recurrences?.count == 1 {
                 reusable[key] = event
                 existing[key] = FireTime(weekday: weekday, hour: fire.hour ?? -1, minute: fire.minute ?? -1)
+                if linked.isEmpty { needsScene.insert(key) }
             } else {
                 stale.append(trigger)
             }
@@ -232,7 +257,7 @@ extension HomeStore {
 
         let plan = SchedulePlanner.plan(settings)
         let r = Reconciliation.make(plan: plan, existing: existing)
-        let missingScenes = PowerAction.allCases.filter { scenes[$0] == nil }
+        let missingScenes = PowerAction.allCases.filter { scenes[$0] == nil }  // includes empty ones to fill
         let total = stale.count + r.removes.count + missingScenes.count + r.updates.count + r.creates.count + extraScenes.count
         var done = 0
         let step: @MainActor (String) -> Void = { phase in done += 1; report(phase, done, total) }
@@ -246,7 +271,12 @@ extension HomeStore {
 
         // 2. Scenes (user-visible in the Home app).
         for action in missingScenes {
-            let set = try await counter.call("creating a scene") { try await home.addActionSet(named: "\(Self.namePrefix)\(service.name) · \(action.rawValue)") }
+            let set: HMActionSet
+            if let empty = emptyScenes[action] {
+                set = empty
+            } else {
+                set = try await counter.call("creating a scene") { try await home.addActionSet(named: sceneName(action)) }
+            }
             try await counter.call("adding the switch to a scene") {
                 try await set.addAction(HMCharacteristicWriteAction(characteristic: power, targetValue: (action == .on) as NSCopying))
             }
@@ -259,6 +289,8 @@ extension HomeStore {
         for u in r.updates {
             guard let trigger = reusable[u.key] else { continue }
             let fire = u.fire
+            let repairScene = needsScene.contains(u.key)
+            let scene = scenes[u.key.action]
             ops.append { @MainActor in
                 if u.timeChanged {
                     try await counter.call("moving an automation") {
@@ -267,6 +299,12 @@ extension HomeStore {
                 }
                 if u.weekdayChanged {
                     try await counter.call("moving an automation to another day") { try await trigger.updateRecurrences([DateComponents(weekday: fire.weekday)]) }
+                }
+                if repairScene, let scene {
+                    try await counter.call("linking an automation to its scene") { try await trigger.addActionSet(scene) }
+                }
+                if !trigger.isEnabled {
+                    try await counter.call("enabling an automation") { try await trigger.enable(true) }
                 }
                 step("Moving automations")
             }
@@ -282,7 +320,27 @@ extension HomeStore {
                     recurrences: [DateComponents(weekday: fire.weekday)],
                     predicate: nil
                 )
-                try await counter.call("creating an automation") { try await home.addTrigger(trigger) }
+                do {
+                    try await counter.call("creating an automation") { try await home.addTrigger(trigger) }
+                } catch let error as HomeKitCallError where error.isAlreadyExists {
+                    // A leftover with this name that we didn't recognise: adopt and fix it.
+                    guard let other = home.triggers.first(where: { $0.name == name }) as? HMEventTrigger,
+                          other.actionSets.allSatisfy({ $0 === scene || $0.actions.isEmpty }) else { throw error }
+                    try await counter.call("moving an automation") {
+                        try await other.updateEvents([HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))])
+                    }
+                    try await counter.call("moving an automation to another day") {
+                        try await other.updateRecurrences([DateComponents(weekday: fire.weekday)])
+                    }
+                    if !other.actionSets.contains(where: { $0 === scene }) {
+                        try await counter.call("linking an automation to its scene") { try await other.addActionSet(scene) }
+                    }
+                    if !other.isEnabled {
+                        try await counter.call("enabling an automation") { try await other.enable(true) }
+                    }
+                    step("Creating automations")
+                    return
+                }
                 try await counter.call("linking an automation to its scene") { try await trigger.addActionSet(scene) }
                 try await counter.call("enabling an automation") { try await trigger.enable(true) }
                 step("Creating automations")
@@ -305,10 +363,10 @@ extension HomeStore {
     /// Removes this outlet's app-made automations and scenes.
     @discardableResult
     func removeSchedule(serviceID: UUID, parallel: Int = 1, report: @escaping Progress = { _, _, _ in }) async throws -> JobStats {
-        guard let (home, _) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
+        guard let (home, service) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
         let clock = ContinuousClock(), started = clock.now
         let counter = CallCounter(store: self)
-        let old = ownedItems(in: home, serviceID: serviceID)
+        let old = ownedItems(in: home, serviceID: serviceID, serviceName: service.name)
         let total = old.triggers.count + old.actionSets.count
         var done = 0
         let step: @MainActor (String) -> Void = { phase in done += 1; report(phase, done, total) }
@@ -325,13 +383,19 @@ extension HomeStore {
                         calls: counter.count, retries: counter.retries, pauses: counter.pauses, parallel: parallel, duration: clock.now - started)
     }
 
-    private func ownedItems(in home: HMHome, serviceID: UUID) -> (triggers: [HMTrigger], actionSets: [HMActionSet]) {
+    /// Items this app made for the outlet: named "RLS …" and switching this outlet, or left
+    /// half-finished by an interrupted run (nothing attached, named "RLS <outlet> · …").
+    private func ownedItems(in home: HMHome, serviceID: UUID, serviceName: String)
+        -> (triggers: [HMTrigger], actionSets: [HMActionSet]) {
+        let ours = "\(Self.namePrefix)\(serviceName) · "
         let triggers = home.triggers.filter { trigger in
             trigger.name.hasPrefix(Self.namePrefix)
-                && trigger.actionSets.contains(where: { Self.target(of: $0)?.serviceID == serviceID })
+                && (trigger.actionSets.contains(where: { Self.target(of: $0)?.serviceID == serviceID })
+                    || (trigger.name.hasPrefix(ours) && trigger.actionSets.allSatisfy { $0.actions.isEmpty }))
         }
         let sets = home.actionSets.filter { set in
-            set.name.hasPrefix(Self.namePrefix) && Self.target(of: set)?.serviceID == serviceID
+            set.name.hasPrefix(Self.namePrefix)
+                && (Self.target(of: set)?.serviceID == serviceID || (set.name.hasPrefix(ours) && set.actions.isEmpty))
         }
         return (triggers, sets)
     }
