@@ -6,6 +6,8 @@ struct ContentView: View {
     @AppStorage("selectedServiceID") private var selectedServiceID = ""
     /// JSON: [serviceID: [TimeSlot]], so each outlet keeps its own slots.
     @AppStorage("slotsByService") private var slotsJSON = ""
+    /// How many HomeKit requests a job keeps in flight at once (1 = one after another).
+    @AppStorage("parallelRequests") private var parallelRequests = 1
 
     @State private var powerError: String?
 
@@ -41,6 +43,13 @@ struct ContentView: View {
                 if let selected = selectedService {
                     scheduleSection(selected)
                     triggersSection(selected)
+                }
+                Section {
+                    Stepper("Parallel HomeKit requests: \(parallelRequests)", value: $parallelRequests, in: 1...8)
+                } header: {
+                    Text("Speed")
+                } footer: {
+                    Text("How many HomeKit changes a re-roll sends at once. Each finished job shows its time and HomeKit call count, so you can compare settings.")
                 }
             }
             .formStyle(.grouped)
@@ -143,7 +152,7 @@ struct ContentView: View {
             }
 
             Button(busy ? "Updating HomeKit…" : "Create / Re-roll") {
-                store.startCreate(serviceID: service.id, settings: current)
+                store.startCreate(serviceID: service.id, settings: current, parallel: parallelRequests)
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy)
@@ -225,7 +234,7 @@ struct ContentView: View {
             }
             if !triggers.isEmpty {
                 Button("Remove all for this outlet", role: .destructive) {
-                    store.startRemove(serviceID: service.id)
+                    store.startRemove(serviceID: service.id, parallel: parallelRequests)
                 }
                 .disabled(store.isBusy(service.id))
             }

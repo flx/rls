@@ -44,6 +44,37 @@ struct ScheduleJob: Sendable {
     }
 }
 
+/// Counts HomeKit calls made by a job.
+@MainActor
+final class CallCounter {
+    private(set) var count = 0
+
+    func call<T>(_ body: () async throws -> T) async throws -> T {
+        count += 1
+        return try await body()
+    }
+}
+
+/// Timing of a finished job, shown so different settings can be compared.
+struct JobStats: Sendable {
+    let verb: String
+    let items: Int
+    let detail: String?
+    let calls: Int
+    let parallel: Int
+    let duration: Duration
+
+    var seconds: Double { Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18 }
+
+    var summary: String {
+        let perCall = calls > 0 ? seconds / Double(calls) : 0
+        var s = "\(verb) \(items) in \(String(format: "%.1f", seconds)) s"
+        if let detail { s += " (\(detail))" }
+        s += " · \(calls) HomeKit calls, \(String(format: "%.2f", perCall)) s each, \(parallel) parallel"
+        return s
+    }
+}
+
 enum ScheduleError: LocalizedError {
     case outletNotFound
     case noPowerCharacteristic
@@ -76,18 +107,18 @@ extension HomeStore {
 
     /// Starts writing a fresh randomized schedule for one outlet in the background.
     /// Other outlets can be configured (and updated) while it runs.
-    func startCreate(serviceID: UUID, settings: ScheduleSettings) {
+    func startCreate(serviceID: UUID, settings: ScheduleSettings, parallel: Int = 1) {
         startJob(serviceID: serviceID, kind: .create) { store, report in
-            let plan = try await store.createSchedule(serviceID: serviceID, settings: settings, report: report)
-            return "Created \(plan.count) automations."
+            let stats = try await store.createSchedule(serviceID: serviceID, settings: settings, parallel: parallel, report: report)
+            return stats.summary
         }
     }
 
     /// Starts removing this outlet's automations and scenes in the background.
-    func startRemove(serviceID: UUID) {
+    func startRemove(serviceID: UUID, parallel: Int = 1) {
         startJob(serviceID: serviceID, kind: .remove) { store, report in
-            let removed = try await store.removeSchedule(serviceID: serviceID, report: report)
-            return "Removed \(removed) items."
+            let stats = try await store.removeSchedule(serviceID: serviceID, parallel: parallel, report: report)
+            return stats.summary
         }
     }
 
@@ -114,60 +145,137 @@ extension HomeStore {
 
     typealias Progress = @MainActor (_ phase: String, _ done: Int, _ total: Int) -> Void
 
-    /// Deletes this outlet's app-made automations, then writes a fresh randomized week.
+    /// Writes a fresh randomized week for this outlet. Automations that already exist for the same
+    /// slot/action/day are moved to their new time in place (1 HomeKit call instead of ~4); only
+    /// missing ones are created and leftovers removed. Existing scenes are reused.
     @discardableResult
-    func createSchedule(serviceID: UUID, settings: ScheduleSettings, report: Progress = { _, _, _ in }) async throws -> [PlannedFire] {
+    func createSchedule(serviceID: UUID, settings: ScheduleSettings, parallel: Int = 1,
+                        report: @escaping Progress = { _, _, _ in }) async throws -> JobStats {
         guard settings.slots.contains(where: { !$0.weekdays.isEmpty }) else { throw ScheduleError.noSlots }
         guard let (home, service) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
         guard let power = Self.powerCharacteristic(of: service) else { throw ScheduleError.noPowerCharacteristic }
+        let clock = ContinuousClock(), started = clock.now
+        let counter = CallCounter()
+
+        let owned = ownedItems(in: home, serviceID: serviceID)
+
+        // Keep one scene per action; any duplicates go.
+        var scenes: [PowerAction: HMActionSet] = [:]
+        var extraScenes: [HMActionSet] = []
+        for set in owned.actionSets {
+            if let action = Self.target(of: set)?.action, scenes[action] == nil { scenes[action] = set } else { extraScenes.append(set) }
+        }
+
+        // Existing automations we can move: new-style name, one of our scenes, calendar event.
+        var reusable: [TriggerKey: HMEventTrigger] = [:]
+        var existing: [TriggerKey: FireTime] = [:]
+        var stale: [HMTrigger] = []
+        for trigger in owned.triggers {
+            if let event = trigger as? HMEventTrigger,
+               let key = TriggerKey(triggerName: trigger.name), reusable[key] == nil,
+               let scene = scenes[key.action], event.actionSets.count == 1, event.actionSets[0] === scene,
+               let fire = (event.events.first as? HMCalendarEvent)?.fireDateComponents,
+               let weekday = event.recurrences?.first?.weekday, event.recurrences?.count == 1 {
+                reusable[key] = event
+                existing[key] = FireTime(weekday: weekday, hour: fire.hour ?? -1, minute: fire.minute ?? -1)
+            } else {
+                stale.append(trigger)
+            }
+        }
 
         let plan = SchedulePlanner.plan(settings)
-        let old = ownedItems(in: home, serviceID: serviceID)
-        let total = old.triggers.count + old.actionSets.count + PowerAction.allCases.count + plan.count
+        let r = Reconciliation.make(plan: plan, existing: existing)
+        let missingScenes = PowerAction.allCases.filter { scenes[$0] == nil }
+        let total = stale.count + r.removes.count + missingScenes.count + r.updates.count + r.creates.count + extraScenes.count
         var done = 0
+        let step: @MainActor (String) -> Void = { phase in done += 1; report(phase, done, total) }
 
-        try await remove(old, from: home) { phase in done += 1; report(phase, done, total) }
+        // 1. Remove automations we can't reuse.
+        let toRemove = stale + r.removes.compactMap { reusable[$0] }
+        try await runConcurrently(toRemove.map { trigger in { @MainActor in
+            try await counter.call { try await home.removeTrigger(trigger) }
+            step("Removing old automations")
+        } }, limit: parallel)
 
-        // Action sets are user-visible as scenes in the Home app; name them clearly.
-        var actionSets: [PowerAction: HMActionSet] = [:]
-        for action in PowerAction.allCases {
-            let set = try await home.addActionSet(named: "\(Self.namePrefix)\(service.name) · \(action.rawValue)")
-            try await set.addAction(HMCharacteristicWriteAction(characteristic: power, targetValue: (action == .on) as NSCopying))
-            actionSets[action] = set
-            done += 1; report("Creating scenes", done, total)
+        // 2. Scenes (user-visible in the Home app).
+        for action in missingScenes {
+            let set = try await counter.call { try await home.addActionSet(named: "\(Self.namePrefix)\(service.name) · \(action.rawValue)") }
+            try await counter.call {
+                try await set.addAction(HMCharacteristicWriteAction(characteristic: power, targetValue: (action == .on) as NSCopying))
+            }
+            scenes[action] = set
+            step("Creating scenes")
         }
 
-        for fire in plan {
-            let day = SchedulePlanner.weekdaySymbols[fire.weekday - 1]
-            let name = String(format: "%@%@ · S%d %@ %@ %02d:%02d",
-                              Self.namePrefix, service.name, fire.slot + 1, fire.action.rawValue, day, fire.hour, fire.minute)
-            let event = HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))
-            let trigger = HMEventTrigger(
-                name: name,
-                events: [event],
-                end: nil,
-                recurrences: [DateComponents(weekday: fire.weekday)],
-                predicate: nil
-            )
-            try await home.addTrigger(trigger)
-            try await trigger.addActionSet(actionSets[fire.action]!)
-            try await trigger.enable(true)
-            done += 1; report("Creating automations", done, total)
+        // 3. Move existing automations, create missing ones.
+        var ops: [@MainActor () async throws -> Void] = []
+        for u in r.updates {
+            guard let trigger = reusable[u.key] else { continue }
+            let fire = u.fire
+            ops.append { @MainActor in
+                if u.timeChanged {
+                    try await counter.call {
+                        try await trigger.updateEvents([HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))])
+                    }
+                }
+                if u.weekdayChanged {
+                    try await counter.call { try await trigger.updateRecurrences([DateComponents(weekday: fire.weekday)]) }
+                }
+                step("Moving automations")
+            }
         }
+        for fire in r.creates {
+            let scene = scenes[fire.action]!
+            let name = "\(Self.namePrefix)\(service.name) · \(TriggerKey(fire).suffix)"
+            ops.append { @MainActor in
+                let trigger = HMEventTrigger(
+                    name: name,
+                    events: [HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))],
+                    end: nil,
+                    recurrences: [DateComponents(weekday: fire.weekday)],
+                    predicate: nil
+                )
+                try await counter.call { try await home.addTrigger(trigger) }
+                try await counter.call { try await trigger.addActionSet(scene) }
+                try await counter.call { try await trigger.enable(true) }
+                step("Creating automations")
+            }
+        }
+        try await runConcurrently(ops, limit: parallel)
+
+        // 4. Duplicate scenes, now that no automation uses them.
+        for set in extraScenes {
+            try await counter.call { try await home.removeActionSet(set) }
+            step("Removing old scenes")
+        }
+
         rebuild()
-        return plan
+        return JobStats(verb: "Scheduled", items: plan.count,
+                        detail: "\(r.updates.count) moved, \(r.creates.count) created, \(toRemove.count) removed",
+                        calls: counter.count, parallel: parallel, duration: clock.now - started)
     }
 
-    /// Removes this outlet's app-made automations and scenes; returns how many items were removed.
+    /// Removes this outlet's app-made automations and scenes.
     @discardableResult
-    func removeSchedule(serviceID: UUID, report: Progress = { _, _, _ in }) async throws -> Int {
+    func removeSchedule(serviceID: UUID, parallel: Int = 1, report: @escaping Progress = { _, _, _ in }) async throws -> JobStats {
         guard let (home, _) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
+        let clock = ContinuousClock(), started = clock.now
+        let counter = CallCounter()
         let old = ownedItems(in: home, serviceID: serviceID)
         let total = old.triggers.count + old.actionSets.count
         var done = 0
-        try await remove(old, from: home) { phase in done += 1; report(phase, done, total) }
+        let step: @MainActor (String) -> Void = { phase in done += 1; report(phase, done, total) }
+        try await runConcurrently(old.triggers.map { trigger in { @MainActor in
+            try await counter.call { try await home.removeTrigger(trigger) }
+            step("Removing automations")
+        } }, limit: parallel)
+        for set in old.actionSets {
+            try await counter.call { try await home.removeActionSet(set) }
+            step("Removing scenes")
+        }
         rebuild()
-        return total
+        return JobStats(verb: "Removed", items: total, detail: nil,
+                        calls: counter.count, parallel: parallel, duration: clock.now - started)
     }
 
     private func ownedItems(in home: HMHome, serviceID: UUID) -> (triggers: [HMTrigger], actionSets: [HMActionSet]) {
@@ -181,15 +289,26 @@ extension HomeStore {
         return (triggers, sets)
     }
 
-    private func remove(_ items: (triggers: [HMTrigger], actionSets: [HMActionSet]), from home: HMHome,
-                        step: (String) -> Void) async throws {
-        for trigger in items.triggers {
-            try await home.removeTrigger(trigger)
-            step("Removing old automations")
+    /// Runs the operations with at most `limit` in flight at once (all on the main actor;
+    /// they overlap while waiting for HomeKit). Stops at the first error.
+    private func runConcurrently(_ ops: [@MainActor () async throws -> Void], limit: Int) async throws {
+        let limit = max(1, limit)
+        if limit == 1 {
+            for op in ops { try await op() }
+            return
         }
-        for set in items.actionSets {
-            try await home.removeActionSet(set)
-            step("Removing old scenes")
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var next = 0
+            while next < min(limit, ops.count) {
+                let op = ops[next]; next += 1
+                group.addTask { try await op() }
+            }
+            while try await group.next() != nil {
+                if next < ops.count {
+                    let op = ops[next]; next += 1
+                    group.addTask { try await op() }
+                }
+            }
         }
     }
 
