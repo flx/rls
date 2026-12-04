@@ -56,7 +56,7 @@ struct DayView: View {
         HStack(spacing: 8) {
             Color.clear.frame(width: labelWidth, height: 1)
             GeometryReader { geo in
-                ForEach([0, 6, 12, 18, 24], id: \.self) { hour in
+                ForEach(Array(stride(from: 0, through: 24, by: 3)), id: \.self) { hour in
                     Text(String(format: "%02d", hour))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -98,12 +98,13 @@ struct DayView: View {
 
     private func draw(_ segments: [OnSegment], in ctx: inout GraphicsContext, size: CGSize) {
         let x = { (minute: Int) in size.width * CGFloat(minute) / 1440 }
-        // Recessive grid every 3 hours.
-        for hour in stride(from: 0, through: 24, by: 3) {
+        // Recessive grid: every hour, stronger every 3 hours and at 00/12/24.
+        for hour in 0...24 {
             var p = Path()
             p.move(to: CGPoint(x: x(hour * 60), y: 0))
             p.addLine(to: CGPoint(x: x(hour * 60), y: size.height))
-            ctx.stroke(p, with: .color(.secondary.opacity(hour % 12 == 0 ? 0.25 : 0.12)), lineWidth: 0.5)
+            let opacity = hour % 12 == 0 ? 0.30 : hour % 3 == 0 ? 0.20 : 0.11
+            ctx.stroke(p, with: .color(.secondary.opacity(opacity)), lineWidth: 0.5)
         }
         for (index, day) in days.enumerated() {
             let y = CGFloat(index) * (lineHeight + lineGap)
