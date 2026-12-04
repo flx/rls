@@ -48,10 +48,37 @@ struct ScheduleJob: Sendable {
 @MainActor
 final class CallCounter {
     private(set) var count = 0
+    private(set) var retries = 0
 
-    func call<T>(_ body: () async throws -> T) async throws -> T {
-        count += 1
-        return try await body()
+    /// Runs one HomeKit call, retrying up to 3 times (after 1, 2, 4 s) because the home hub
+    /// sometimes rejects a request transiently (e.g. "Request was not handled").
+    func call<T>(_ what: String, _ body: () async throws -> T) async throws -> T {
+        var delay: UInt64 = 1
+        var attempt = 0
+        while true {
+            count += 1
+            do {
+                return try await body()
+            } catch {
+                attempt += 1
+                guard attempt <= 3 else { throw HomeKitCallError(what: what, underlying: error) }
+                retries += 1
+                try await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                delay *= 2
+            }
+        }
+    }
+}
+
+/// A HomeKit call that still failed after retries, with the step and HomeKit's error code.
+struct HomeKitCallError: LocalizedError {
+    let what: String
+    let underlying: Error
+
+    var errorDescription: String? {
+        let ns = underlying as NSError
+        let code = ns.domain == HMErrorDomain ? "HomeKit error \(ns.code)" : "\(ns.domain) \(ns.code)"
+        return "\(what.prefix(1).uppercased())\(what.dropFirst()) failed: \(ns.localizedDescription) (\(code)). Press the button again to continue where it stopped."
     }
 }
 
@@ -61,6 +88,7 @@ struct JobStats: Sendable {
     let items: Int
     let detail: String?
     let calls: Int
+    var retries = 0
     let parallel: Int
     let duration: Duration
 
@@ -71,6 +99,7 @@ struct JobStats: Sendable {
         var s = "\(verb) \(items) in \(String(format: "%.1f", seconds)) s"
         if let detail { s += " (\(detail))" }
         s += " · \(calls) HomeKit calls, \(String(format: "%.2f", perCall)) s each, \(parallel) parallel"
+        if retries > 0 { s += ", \(retries) retried" }
         return s
     }
 }
@@ -193,14 +222,14 @@ extension HomeStore {
         // 1. Remove automations we can't reuse.
         let toRemove = stale + r.removes.compactMap { reusable[$0] }
         try await runConcurrently(toRemove.map { trigger in { @MainActor in
-            try await counter.call { try await home.removeTrigger(trigger) }
+            try await counter.call("removing an automation") { try await home.removeTrigger(trigger) }
             step("Removing old automations")
         } }, limit: parallel)
 
         // 2. Scenes (user-visible in the Home app).
         for action in missingScenes {
-            let set = try await counter.call { try await home.addActionSet(named: "\(Self.namePrefix)\(service.name) · \(action.rawValue)") }
-            try await counter.call {
+            let set = try await counter.call("creating a scene") { try await home.addActionSet(named: "\(Self.namePrefix)\(service.name) · \(action.rawValue)") }
+            try await counter.call("adding the switch to a scene") {
                 try await set.addAction(HMCharacteristicWriteAction(characteristic: power, targetValue: (action == .on) as NSCopying))
             }
             scenes[action] = set
@@ -214,12 +243,12 @@ extension HomeStore {
             let fire = u.fire
             ops.append { @MainActor in
                 if u.timeChanged {
-                    try await counter.call {
+                    try await counter.call("moving an automation") {
                         try await trigger.updateEvents([HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))])
                     }
                 }
                 if u.weekdayChanged {
-                    try await counter.call { try await trigger.updateRecurrences([DateComponents(weekday: fire.weekday)]) }
+                    try await counter.call("moving an automation to another day") { try await trigger.updateRecurrences([DateComponents(weekday: fire.weekday)]) }
                 }
                 step("Moving automations")
             }
@@ -235,9 +264,9 @@ extension HomeStore {
                     recurrences: [DateComponents(weekday: fire.weekday)],
                     predicate: nil
                 )
-                try await counter.call { try await home.addTrigger(trigger) }
-                try await counter.call { try await trigger.addActionSet(scene) }
-                try await counter.call { try await trigger.enable(true) }
+                try await counter.call("creating an automation") { try await home.addTrigger(trigger) }
+                try await counter.call("linking an automation to its scene") { try await trigger.addActionSet(scene) }
+                try await counter.call("enabling an automation") { try await trigger.enable(true) }
                 step("Creating automations")
             }
         }
@@ -245,14 +274,14 @@ extension HomeStore {
 
         // 4. Duplicate scenes, now that no automation uses them.
         for set in extraScenes {
-            try await counter.call { try await home.removeActionSet(set) }
+            try await counter.call("removing a scene") { try await home.removeActionSet(set) }
             step("Removing old scenes")
         }
 
         rebuild()
         return JobStats(verb: "Scheduled", items: plan.count,
                         detail: "\(r.updates.count) moved, \(r.creates.count) created, \(toRemove.count) removed",
-                        calls: counter.count, parallel: parallel, duration: clock.now - started)
+                        calls: counter.count, retries: counter.retries, parallel: parallel, duration: clock.now - started)
     }
 
     /// Removes this outlet's app-made automations and scenes.
@@ -266,16 +295,16 @@ extension HomeStore {
         var done = 0
         let step: @MainActor (String) -> Void = { phase in done += 1; report(phase, done, total) }
         try await runConcurrently(old.triggers.map { trigger in { @MainActor in
-            try await counter.call { try await home.removeTrigger(trigger) }
+            try await counter.call("removing an automation") { try await home.removeTrigger(trigger) }
             step("Removing automations")
         } }, limit: parallel)
         for set in old.actionSets {
-            try await counter.call { try await home.removeActionSet(set) }
+            try await counter.call("removing a scene") { try await home.removeActionSet(set) }
             step("Removing scenes")
         }
         rebuild()
         return JobStats(verb: "Removed", items: total, detail: nil,
-                        calls: counter.count, parallel: parallel, duration: clock.now - started)
+                        calls: counter.count, retries: counter.retries, parallel: parallel, duration: clock.now - started)
     }
 
     private func ownedItems(in home: HMHome, serviceID: UUID) -> (triggers: [HMTrigger], actionSets: [HMActionSet]) {
