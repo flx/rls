@@ -6,12 +6,8 @@ struct ContentView: View {
     @AppStorage("selectedServiceID") private var selectedServiceID = ""
     /// JSON: [serviceID: [TimeSlot]], so each outlet keeps its own slots.
     @AppStorage("slotsByService") private var slotsJSON = ""
-    @AppStorage("windowMinutes") private var windowMinutes = 20
-    @AppStorage("minutesBefore") private var minutesBefore = 5
 
-    @State private var isWorking = false
-    @State private var status: String?
-    @State private var errorText: String?
+    @State private var powerError: String?
 
     private static let defaultSlot = TimeSlot(onMinute: 18 * 60, offMinute: 21 * 60)
 
@@ -48,7 +44,6 @@ struct ContentView: View {
                 }
             }
             .formStyle(.grouped)
-            .disabled(isWorking)
         }
     }
 
@@ -77,7 +72,13 @@ struct ContentView: View {
             if let service = selected {
                 Toggle(isOn: Binding(
                     get: { service.isOn ?? false },
-                    set: { on in run { try await store.setPower(serviceID: service.id, on: on) } }
+                    set: { on in
+                        powerError = nil
+                        Task {
+                            do { try await store.setPower(serviceID: service.id, on: on) }
+                            catch { powerError = error.localizedDescription }
+                        }
+                    }
                 )) {
                     VStack(alignment: .leading) {
                         Text("Power")
@@ -88,6 +89,9 @@ struct ContentView: View {
                     }
                 }
                 .disabled(!service.isReachable)
+                if let powerError {
+                    Text(powerError).foregroundStyle(.red).font(.caption)
+                }
             }
         } header: {
             Text("Outlet")
@@ -100,67 +104,106 @@ struct ContentView: View {
     private func outletOptions(_ home: HomeSummary) -> some View {
         ForEach(home.services) { service in
             let count = home.triggers.filter { $0.serviceID == service.id }.count
-            Text(service.serviceName
-                 + " — \(service.accessoryName), \(service.roomName)"
-                 + (count > 0 ? " · \(count) automations" : ""))
+            let job = store.jobs[service.id]
+            let suffix: String = if let job, job.isRunning {
+                " · updating \(job.done)/\(job.total)"
+            } else if count > 0 {
+                " · \(count) automations"
+            } else {
+                ""
+            }
+            Text(service.serviceName + " — \(service.accessoryName), \(service.roomName)" + suffix)
                 .tag(service.id.uuidString)
         }
     }
 
     private func scheduleSection(_ service: PowerService) -> some View {
         let slots = slotsBinding(for: service.id)
-        let current = settings(slots.wrappedValue)
+        let current = ScheduleSettings(slots: slots.wrappedValue)
+        let busy = store.isBusy(service.id)
         return Section {
-            ForEach(slots) { $slot in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        TimeOfDayPicker(label: "On", minutes: $slot.onMinute)
-                        Spacer()
-                        TimeOfDayPicker(label: "Off", minutes: $slot.offMinute)
-                        if slot.isOvernight {
-                            Text("next day").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Button("Remove slot", systemImage: "minus.circle", role: .destructive) {
-                            slots.wrappedValue.removeAll { $0.id == slot.id }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .disabled(slots.wrappedValue.count == 1)
+            Group {
+                ForEach(slots) { $slot in
+                    slotEditor($slot, canRemove: slots.wrappedValue.count > 1) {
+                        slots.wrappedValue.removeAll { $0.id == slot.id }
                     }
-                    WeekdayPicker(weekdays: $slot.weekdays)
                 }
-                .padding(.vertical, 2)
+                Button("Add time slot", systemImage: "plus.circle") {
+                    let last = slots.wrappedValue.last ?? Self.defaultSlot
+                    slots.wrappedValue.append(TimeSlot(
+                        onMinute: (last.offMinute + 60) % 1440, offMinute: (last.offMinute + 120) % 1440,
+                        weekdays: last.weekdays, windowMinutes: last.windowMinutes, minutesBefore: last.minutesBefore))
+                }
+                .buttonStyle(.borderless)
             }
-            Button("Add time slot", systemImage: "plus.circle") {
-                let last = slots.wrappedValue.last ?? Self.defaultSlot
-                slots.wrappedValue.append(TimeSlot(onMinute: (last.offMinute + 60) % 1440, offMinute: (last.offMinute + 120) % 1440, weekdays: last.weekdays))
-            }
-            .buttonStyle(.borderless)
-
-            Stepper("Window: \(windowMinutes) min", value: $windowMinutes, in: 0...120, step: 5)
-            Stepper("Starts \(min(minutesBefore, windowMinutes)) min before", value: $minutesBefore, in: 0...max(windowMinutes, 0))
+            .disabled(busy)
 
             ForEach(SchedulePlanner.problems(current), id: \.self) { problem in
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.caption)
             }
 
-            Button(isWorking ? "Working…" : "Create / Re-roll") {
-                run {
-                    let plan = try await store.createSchedule(serviceID: service.id, settings: current)
-                    status = "Created \(plan.count) automations for \(service.serviceName)."
-                }
+            Button(busy ? "Updating HomeKit…" : "Create / Re-roll") {
+                store.startCreate(serviceID: service.id, settings: current)
             }
             .buttonStyle(.borderedProminent)
-            if let errorText {
-                Text(errorText).foregroundStyle(.red).font(.caption)
-            } else if let status {
-                Text(status).foregroundStyle(.secondary).font(.caption)
-            }
+            .disabled(busy)
+
+            jobStatus(store.jobs[service.id])
         } header: {
             Text("Schedule for \(service.serviceName)")
         } footer: {
-            let r = current.offsetRange
-            Text("On each ticked day, each on and off fires once between \(r.lowerBound) and +\(r.upperBound) min of its time (\(current.slots.reduce(0) { $0 + $1.weekdays.count * 2 }) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes.")
+            Text("On each ticked day, each on and off fires once at a random minute inside its slot's window (\(current.automationCount) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes. Updates run in the background: you can switch to another outlet meanwhile, but keep the app open until they finish.")
+        }
+    }
+
+    private func slotEditor(_ slot: Binding<TimeSlot>, canRemove: Bool, remove: @escaping () -> Void) -> some View {
+        let s = slot.wrappedValue
+        let r = s.offsetRange
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TimeOfDayPicker(label: "On", minutes: slot.onMinute)
+                Spacer()
+                TimeOfDayPicker(label: "Off", minutes: slot.offMinute)
+                if s.isOvernight {
+                    Text("next day").font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Remove slot", systemImage: "minus.circle", role: .destructive, action: remove)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .disabled(!canRemove)
+            }
+            WeekdayPicker(weekdays: slot.weekdays)
+            HStack(spacing: 16) {
+                Stepper("Window \(s.windowMinutes) min", value: slot.windowMinutes, in: 0...120, step: 5)
+                    .fixedSize()
+                Stepper("starts \(-r.lowerBound) min before",
+                        value: slot.minutesBefore, in: 0...max(s.windowMinutes, 0))
+                    .fixedSize()
+                Spacer()
+                Text("\(r.lowerBound) … +\(r.upperBound) min")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .font(.callout)
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func jobStatus(_ job: ScheduleJob?) -> some View {
+        if let job {
+            if job.isRunning {
+                if job.total > 0 {
+                    ProgressView(value: Double(job.done), total: Double(job.total)) {
+                        Text("\(job.phase) · \(job.done) of \(job.total)").font(.caption)
+                    }
+                } else {
+                    ProgressView { Text(job.phase).font(.caption) }
+                }
+            } else if let error = job.error {
+                Text(error).foregroundStyle(.red).font(.caption)
+            } else if let message = job.message {
+                Text(message).foregroundStyle(.secondary).font(.caption)
+            }
         }
     }
 
@@ -182,11 +225,9 @@ struct ContentView: View {
             }
             if !triggers.isEmpty {
                 Button("Remove all for this outlet", role: .destructive) {
-                    run {
-                        try await store.removeSchedule(serviceID: service.id)
-                        status = "Removed."
-                    }
+                    store.startRemove(serviceID: service.id)
                 }
+                .disabled(store.isBusy(service.id))
             }
         } header: {
             Text("Automations (\(triggers.count))")
@@ -194,10 +235,6 @@ struct ContentView: View {
     }
 
     // MARK: Helpers
-
-    private func settings(_ slots: [TimeSlot]) -> ScheduleSettings {
-        ScheduleSettings(slots: slots, windowMinutes: windowMinutes, minutesBefore: minutesBefore)
-    }
 
     private var slotsByService: [String: [TimeSlot]] {
         get { (try? JSONDecoder().decode([String: [TimeSlot]].self, from: Data(slotsJSON.utf8))) ?? [:] }
@@ -210,15 +247,5 @@ struct ContentView: View {
             get: { slotsByService[key] ?? [Self.defaultSlot] },
             set: { slotsByService[key] = $0 }
         )
-    }
-
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        isWorking = true
-        errorText = nil
-        status = nil
-        Task {
-            do { try await work() } catch { errorText = error.localizedDescription }
-            isWorking = false
-        }
     }
 }

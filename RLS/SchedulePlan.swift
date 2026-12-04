@@ -16,21 +16,49 @@ struct TimeSlot: Identifiable, Hashable, Codable, Sendable {
     /// Days the slot switches on (Calendar convention: 1 = Sunday … 7 = Saturday).
     /// For an overnight slot the off fires the following morning.
     var weekdays: Set<Int> = TimeSlot.allWeekdays
+    /// Total width of the random window, in minutes.
+    var windowMinutes: Int = TimeSlot.defaultWindow
+    /// How far the window opens before the set time, in minutes.
+    var minutesBefore: Int = TimeSlot.defaultBefore
 
-    init(id: UUID = UUID(), onMinute: Int, offMinute: Int, weekdays: Set<Int> = TimeSlot.allWeekdays) {
+    static let defaultWindow = 20
+    static let defaultBefore = 5
+
+    init(id: UUID = UUID(), onMinute: Int, offMinute: Int, weekdays: Set<Int> = TimeSlot.allWeekdays,
+         windowMinutes: Int = TimeSlot.defaultWindow, minutesBefore: Int = TimeSlot.defaultBefore) {
         self.id = id
         self.onMinute = onMinute
         self.offMinute = offMinute
         self.weekdays = weekdays
+        self.windowMinutes = windowMinutes
+        self.minutesBefore = minutesBefore
     }
 
-    // Slots saved before weekdays existed decode as "every day".
+    /// Fallback window values for slots saved before they were per slot:
+    /// the old app-wide setting if one was stored, otherwise the defaults.
+    nonisolated(unsafe) static var legacyWindow: () -> (window: Int, before: Int) = {
+        let d = UserDefaults.standard
+        return ((d.object(forKey: "windowMinutes") as? Int) ?? defaultWindow,
+                (d.object(forKey: "minutesBefore") as? Int) ?? defaultBefore)
+    }
+
+    // Older saved slots may lack weekdays (-> every day) and window fields (-> legacy setting).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         onMinute = try c.decode(Int.self, forKey: .onMinute)
         offMinute = try c.decode(Int.self, forKey: .offMinute)
         weekdays = try c.decodeIfPresent(Set<Int>.self, forKey: .weekdays) ?? TimeSlot.allWeekdays
+        let legacy = TimeSlot.legacyWindow()
+        windowMinutes = try c.decodeIfPresent(Int.self, forKey: .windowMinutes) ?? legacy.window
+        minutesBefore = try c.decodeIfPresent(Int.self, forKey: .minutesBefore) ?? legacy.before
+    }
+
+    /// Allowed offsets in whole minutes, e.g. window 20, before 5 -> -5...15.
+    var offsetRange: ClosedRange<Int> {
+        let window = max(windowMinutes, 0)
+        let before = min(max(minutesBefore, 0), window)
+        return -before...(window - before)
     }
 
     var isOvernight: Bool { offMinute <= onMinute }
@@ -53,15 +81,8 @@ struct PlannedFire: Hashable, Sendable {
 
 struct ScheduleSettings: Sendable {
     var slots: [TimeSlot]
-    var windowMinutes: Int     // total width of the random window
-    var minutesBefore: Int     // how far the window starts before the base time
 
-    /// Allowed offsets in whole minutes, e.g. window 20, before 5 -> -5...15.
-    var offsetRange: ClosedRange<Int> {
-        let window = max(windowMinutes, 0)
-        let before = min(max(minutesBefore, 0), window)
-        return -before...(window - before)
-    }
+    var automationCount: Int { slots.reduce(0) { $0 + $1.weekdays.count * 2 } }
 }
 
 enum SchedulePlanner {
@@ -72,7 +93,7 @@ enum SchedulePlanner {
             for baseWeekday in slot.weekdays.sorted() {
                 for action in PowerAction.allCases {
                     let base = action == .on ? slot.onMinute : slot.offMinuteFromOnDay
-                    let offset = Int.random(in: s.offsetRange, using: &rng)
+                    let offset = Int.random(in: slot.offsetRange, using: &rng)
                     result.append(fire(action: action, slot: index, baseWeekday: baseWeekday, minuteOfDay: base + offset))
                 }
             }
@@ -95,11 +116,11 @@ enum SchedulePlanner {
 
     /// Human-readable problems: a slot whose off can come before its on, or slots whose windows interleave.
     static func problems(_ s: ScheduleSettings) -> [String] {
-        let r = s.offsetRange
         var out: [String] = []
         // Interval each slot can occupy, measured from the on-day's midnight.
         let spans = s.slots.enumerated().map { i, slot in
-            (i: i, start: slot.onMinute + r.lowerBound, latestOn: slot.onMinute + r.upperBound,
+            let r = slot.offsetRange
+            return (i: i, start: slot.onMinute + r.lowerBound, latestOn: slot.onMinute + r.upperBound,
              earliestOff: slot.offMinuteFromOnDay + r.lowerBound, end: slot.offMinuteFromOnDay + r.upperBound)
         }
         for (i, slot) in s.slots.enumerated() where slot.weekdays.isEmpty {

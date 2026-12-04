@@ -4,13 +4,45 @@ final class SchedulePlannerTests: XCTestCase {
     private let evening = TimeSlot(onMinute: 18 * 60, offMinute: 21 * 60)
     private let morning = TimeSlot(onMinute: 6 * 60 + 30, offMinute: 7 * 60 + 30)
 
+    /// Applies the same window to every slot (per-slot windows are tested separately).
     private func settings(_ slots: [TimeSlot], window: Int = 20, before: Int = 5) -> ScheduleSettings {
-        ScheduleSettings(slots: slots, windowMinutes: window, minutesBefore: before)
+        ScheduleSettings(slots: slots.map { var s = $0; s.windowMinutes = window; s.minutesBefore = before; return s })
     }
 
     func testOffsetRangeMatchesSpecExample() {
         // "off at 9pm" -> between 8:55 and 9:15
-        XCTAssertEqual(settings([evening]).offsetRange, -5...15)
+        XCTAssertEqual(evening.offsetRange, -5...15)
+    }
+
+    func testEachSlotUsesItsOwnWindow() {
+        let tight = TimeSlot(onMinute: 7 * 60, offMinute: 8 * 60, windowMinutes: 0, minutesBefore: 0)
+        let loose = TimeSlot(onMinute: 18 * 60, offMinute: 21 * 60, windowMinutes: 60, minutesBefore: 30)
+        let s = ScheduleSettings(slots: [tight, loose])
+        for _ in 0..<300 {
+            for f in SchedulePlanner.plan(s) {
+                let slot = s.slots[f.slot]
+                let base = f.action == .on ? slot.onMinute : slot.offMinute
+                let delta = f.hour * 60 + f.minute - base
+                if f.slot == 0 { XCTAssertEqual(delta, 0) } else { XCTAssertTrue((-30...30).contains(delta), "\(f)") }
+            }
+        }
+        XCTAssertEqual(s.automationCount, 28)
+    }
+
+    func testOldSavedSlotsUseLegacyWindowSetting() throws {
+        let saved = TimeSlot.legacyWindow
+        defer { TimeSlot.legacyWindow = saved }
+        TimeSlot.legacyWindow = { (window: 10, before: 2) }
+        let json = #"[{"id":"\#(UUID().uuidString)","onMinute":60,"offMinute":120,"weekdays":[2]}]"#
+        let slot = try XCTUnwrap(try JSONDecoder().decode([TimeSlot].self, from: Data(json.utf8)).first)
+        XCTAssertEqual([slot.windowMinutes, slot.minutesBefore], [10, 2])
+        XCTAssertEqual(slot.offsetRange, -2...8)
+    }
+
+    func testWindowRoundTripsThroughJSON() throws {
+        let slot = TimeSlot(onMinute: 60, offMinute: 120, weekdays: [3], windowMinutes: 45, minutesBefore: 15)
+        let back = try JSONDecoder().decode(TimeSlot.self, from: JSONEncoder().encode(slot))
+        XCTAssertEqual(back, slot)
     }
 
     func testOnePerActionPerSlotPerDayWithinWindow() {
@@ -27,7 +59,7 @@ final class SchedulePlannerTests: XCTestCase {
             for f in plan {
                 let slot = s.slots[f.slot]
                 let base = f.action == .on ? slot.onMinute : slot.offMinute
-                XCTAssertTrue(s.offsetRange.contains(f.hour * 60 + f.minute - base), "\(f)")
+                XCTAssertTrue(slot.offsetRange.contains(f.hour * 60 + f.minute - base), "\(f)")
                 XCTAssertEqual(f.weekday, f.baseWeekday)
             }
         }
