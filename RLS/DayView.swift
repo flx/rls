@@ -29,9 +29,6 @@ struct DayView: View {
                 }
                 ForEach(Array(groups(home).enumerated()), id: \.element.name) { index, group in
                     if index > 0 { Divider().padding(.leading, labelWidth + 8) }
-                    if group.services.count > 1 {
-                        Text(group.name).font(.caption2).foregroundStyle(.secondary).padding(.top, 2)
-                    }
                     ForEach(group.services) { service in
                         row(service, segments: segments(for: service, in: home))
                     }
