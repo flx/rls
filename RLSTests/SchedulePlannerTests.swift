@@ -144,6 +144,72 @@ final class SchedulePlannerTests: XCTestCase {
         XCTAssertEqual(slots.first?.weekdays, Set(1...7))
     }
 
+    // MARK: In-place re-roll
+
+    func testTriggerKeyRoundTripsThroughName() {
+        let key = TriggerKey(slot: 2, action: .off, baseWeekday: 6)
+        XCTAssertEqual(key.suffix, "S2 Off Fri")
+        XCTAssertEqual(TriggerKey(triggerName: "RLS Tapo Mini Plug 1 · \(key.suffix)"), key)
+        // Service names may themselves contain " · "; only the last part counts.
+        XCTAssertEqual(TriggerKey(triggerName: "RLS Plug · Desk · S2 Off Fri"), key)
+    }
+
+    func testOldStyleNamesAreNotReused() {
+        XCTAssertNil(TriggerKey(triggerName: "RLS Outlet 1 · S1 On Mon 20:57"))
+        XCTAssertNil(TriggerKey(triggerName: "RLS Outlet 1 On Mon 20:57"))
+        XCTAssertNil(TriggerKey(triggerName: "RLS Outlet 1 · S0 On Mon"))
+    }
+
+    private func existing(for plan: [PlannedFire]) -> [TriggerKey: FireTime] {
+        Dictionary(uniqueKeysWithValues: plan.map { (TriggerKey($0), FireTime(weekday: $0.weekday, hour: $0.hour, minute: $0.minute)) })
+    }
+
+    func testRerollWithSameSlotsOnlyMoves() {
+        let s = settings([morning, evening], window: 60, before: 30)
+        let before = SchedulePlanner.plan(s)
+        let r = Reconciliation.make(plan: SchedulePlanner.plan(s), existing: existing(for: before))
+        XCTAssertEqual(r.updates.count, 28)
+        XCTAssertTrue(r.creates.isEmpty)
+        XCTAssertTrue(r.removes.isEmpty)
+        XCTAssertLessThanOrEqual(r.callCount, 28)          // at most one call each (no midnight crossing here)
+    }
+
+    func testUnchangedTimesNeedNoCalls() {
+        let s = settings([evening], window: 0, before: 0)
+        let plan = SchedulePlanner.plan(s)
+        let r = Reconciliation.make(plan: plan, existing: existing(for: plan))
+        XCTAssertEqual(r.callCount, 0)
+    }
+
+    func testAddingADayCreatesOnlyThatDay() {
+        let weekdaysOnly = TimeSlot(onMinute: 18 * 60, offMinute: 21 * 60, weekdays: [2, 3, 4, 5, 6])
+        var withSat = weekdaysOnly; withSat.weekdays.insert(7)
+        let r = Reconciliation.make(plan: SchedulePlanner.plan(settings([withSat])),
+                                    existing: existing(for: SchedulePlanner.plan(settings([weekdaysOnly]))))
+        XCTAssertEqual(r.updates.count, 10)
+        XCTAssertEqual(Set(r.creates.map(TriggerKey.init)), [TriggerKey(slot: 1, action: .on, baseWeekday: 7),
+                                                            TriggerKey(slot: 1, action: .off, baseWeekday: 7)])
+        XCTAssertTrue(r.removes.isEmpty)
+        XCTAssertEqual(r.callCount, r.updates.filter(\.timeChanged).count + 6)
+    }
+
+    func testRemovingASlotRemovesOnlyItsAutomations() {
+        let r = Reconciliation.make(plan: SchedulePlanner.plan(settings([morning])),
+                                    existing: existing(for: SchedulePlanner.plan(settings([morning, evening]))))
+        XCTAssertEqual(r.updates.count, 14)
+        XCTAssertEqual(r.removes.count, 14)
+        XCTAssertTrue(r.removes.allSatisfy { $0.slot == 2 })
+    }
+
+    func testWeekdayChangeDetectedWhenCrossingMidnight() {
+        let fire = SchedulePlanner.fire(action: .off, slot: 0, baseWeekday: 6, minuteOfDay: 1440 + 5)  // Sat 00:05
+        let r = Reconciliation.make(plan: [fire],
+                                    existing: [TriggerKey(fire): FireTime(weekday: 6, hour: 23, minute: 55)])
+        XCTAssertEqual(r.updates.first?.timeChanged, true)
+        XCTAssertEqual(r.updates.first?.weekdayChanged, true)
+        XCTAssertEqual(r.callCount, 2)
+    }
+
     func testDetectsSlotShorterThanWindow() {
         let s = settings([TimeSlot(onMinute: 18 * 60, offMinute: 18 * 60 + 15)])
         XCTAssertEqual(SchedulePlanner.problems(s).count, 1)
