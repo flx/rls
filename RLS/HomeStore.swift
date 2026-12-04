@@ -36,6 +36,8 @@ final class HomeStore: NSObject {
     private(set) var homes: [HomeSummary] = []
     private(set) var authorization: HMHomeManagerAuthorizationStatus = []
     private(set) var hasLoaded = false
+    /// Background create/remove jobs, keyed by outlet (service) ID.
+    var jobs: [UUID: ScheduleJob] = [:]
 
     @ObservationIgnored private let manager = HMHomeManager()
 
