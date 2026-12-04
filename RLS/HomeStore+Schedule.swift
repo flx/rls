@@ -49,17 +49,33 @@ struct ScheduleJob: Sendable {
 final class CallCounter {
     private(set) var count = 0
     private(set) var retries = 0
+    private(set) var pauses = 0
+    private let store: HomeStore
 
-    /// Runs one HomeKit call, retrying up to 3 times (after 1, 2, 4 s) because the home hub
-    /// sometimes rejects a request transiently (e.g. "Request was not handled").
+    init(store: HomeStore) { self.store = store }
+
+    /// Runs one HomeKit call. HomeKit rejects requests from apps that aren't frontmost with
+    /// "Request not handled" (HMFErrorDomain 2, logged by homed as "Missing background policy"),
+    /// so the call waits while RLS is in the background and is re-sent when it's active again.
+    /// Other failures are retried up to 3 times (after 1, 2, 4 s).
     func call<T>(_ what: String, _ body: () async throws -> T) async throws -> T {
         var delay: UInt64 = 1
         var attempt = 0
         while true {
+            await store.waitUntilActive()
             count += 1
             do {
                 return try await body()
             } catch {
+                let ns = error as NSError
+                if ns.domain == "HMFErrorDomain" && ns.code == 2 {
+                    // The resign-active notification can arrive just after the rejection.
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    if !store.isAppActive {
+                        pauses += 1
+                        continue        // wait for the foreground; doesn't count as a failed attempt
+                    }
+                }
                 attempt += 1
                 guard attempt <= 3 else { throw HomeKitCallError(what: what, underlying: error) }
                 retries += 1
@@ -89,6 +105,7 @@ struct JobStats: Sendable {
     let detail: String?
     let calls: Int
     var retries = 0
+    var pauses = 0
     let parallel: Int
     let duration: Duration
 
@@ -100,6 +117,7 @@ struct JobStats: Sendable {
         if let detail { s += " (\(detail))" }
         s += " · \(calls) HomeKit calls, \(String(format: "%.2f", perCall)) s each, \(parallel) parallel"
         if retries > 0 { s += ", \(retries) retried" }
+        if pauses > 0 { s += ", paused \(pauses)× while RLS was in the background (time includes the pause)" }
         return s
     }
 }
@@ -184,7 +202,7 @@ extension HomeStore {
         guard let (home, service) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
         guard let power = Self.powerCharacteristic(of: service) else { throw ScheduleError.noPowerCharacteristic }
         let clock = ContinuousClock(), started = clock.now
-        let counter = CallCounter()
+        let counter = CallCounter(store: self)
 
         let owned = ownedItems(in: home, serviceID: serviceID)
 
@@ -281,7 +299,7 @@ extension HomeStore {
         rebuild()
         return JobStats(verb: "Scheduled", items: plan.count,
                         detail: "\(r.updates.count) moved, \(r.creates.count) created, \(toRemove.count) removed",
-                        calls: counter.count, retries: counter.retries, parallel: parallel, duration: clock.now - started)
+                        calls: counter.count, retries: counter.retries, pauses: counter.pauses, parallel: parallel, duration: clock.now - started)
     }
 
     /// Removes this outlet's app-made automations and scenes.
@@ -289,7 +307,7 @@ extension HomeStore {
     func removeSchedule(serviceID: UUID, parallel: Int = 1, report: @escaping Progress = { _, _, _ in }) async throws -> JobStats {
         guard let (home, _) = lookup(serviceID) else { throw ScheduleError.outletNotFound }
         let clock = ContinuousClock(), started = clock.now
-        let counter = CallCounter()
+        let counter = CallCounter(store: self)
         let old = ownedItems(in: home, serviceID: serviceID)
         let total = old.triggers.count + old.actionSets.count
         var done = 0
@@ -304,7 +322,7 @@ extension HomeStore {
         }
         rebuild()
         return JobStats(verb: "Removed", items: total, detail: nil,
-                        calls: counter.count, retries: counter.retries, parallel: parallel, duration: clock.now - started)
+                        calls: counter.count, retries: counter.retries, pauses: counter.pauses, parallel: parallel, duration: clock.now - started)
     }
 
     private func ownedItems(in home: HMHome, serviceID: UUID) -> (triggers: [HMTrigger], actionSets: [HMActionSet]) {

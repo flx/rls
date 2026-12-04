@@ -1,6 +1,7 @@
 import Foundation
 import HomeKit
 import Observation
+import UIKit
 
 /// A switchable power service (outlet or switch) on some accessory.
 struct PowerService: Identifiable, Hashable {
@@ -38,13 +39,38 @@ final class HomeStore: NSObject {
     private(set) var hasLoaded = false
     /// Background create/remove jobs, keyed by outlet (service) ID.
     var jobs: [UUID: ScheduleJob] = [:]
+    /// HomeKit only accepts changes from the frontmost app ("Missing background policy");
+    /// jobs pause while this is false and resume when RLS is active again.
+    private(set) var isAppActive = true
 
     @ObservationIgnored private let manager = HMHomeManager()
+    @ObservationIgnored private var activeWaiters: [CheckedContinuation<Void, Never>] = []
 
     override init() {
         super.init()
         manager.delegate = self
         authorization = manager.authorizationStatus
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setAppActive(true) }
+        }
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setAppActive(false) }
+        }
+    }
+
+    /// Returns immediately while RLS is the active app; otherwise waits until it is.
+    func waitUntilActive() async {
+        guard !isAppActive else { return }
+        await withCheckedContinuation { activeWaiters.append($0) }
+    }
+
+    private func setAppActive(_ active: Bool) {
+        isAppActive = active
+        guard active else { return }
+        let waiters = activeWaiters
+        activeWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     func service(id: UUID) -> PowerService? {
