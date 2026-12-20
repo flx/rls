@@ -22,9 +22,13 @@ RLS writes ordinary HomeKit automations into your home. Your home hub (an Apple
 TV or HomePod) runs them, so your Mac or iPhone can be off. The app only needs
 to run when you create or re-roll a schedule.
 
-For each slot and ticked weekday, RLS creates two `HMEventTrigger`s, one for on
-and one for off. Each uses an `HMCalendarEvent` (hour and minute) and a
-single-weekday recurrence. The times are wall-clock, so daylight saving time
+For each weekday, RLS creates at most two `HMEventTrigger`s per outlet, one for
+on and one for off (named e.g. "RLS <outlet> · On Mon"). Each holds one
+`HMCalendarEvent` (hour and minute) per slot that fires that day, and a
+single-weekday recurrence. So an outlet needs at most 14 automations however
+many slots it has. HomeKit limits how many automations a home can hold
+(error 49, "Reached maximum limit of objects"); older versions made one per
+slot and day, and re-rolling an outlet replaces those. The times are wall-clock, so daylight saving time
 doesn't shift them. Two action sets per outlet ("RLS <outlet> · On" and
 "· Off") do the actual switching, and the Home app shows them as scenes.
 Everything RLS creates is named `RLS …`. On re-roll it deletes only its own

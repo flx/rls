@@ -168,7 +168,7 @@ struct ContentView: View {
         } header: {
             Text("Schedule for \(service.serviceName)")
         } footer: {
-            Text("On each ticked day, each on and off fires once at a random minute inside its slot's window (\(current.automationCount) automations). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes. Updates run in the background, so you can switch to another outlet meanwhile. Keep RLS as the front app until they finish: HomeKit pauses changes from apps in the background.")
+            Text("On each ticked day, each on and off fires once at a random minute inside its slot's window. Each day's ons share one automation, as do its offs (\(current.automationCount) automations; HomeKit limits how many a home can have). Re-roll replaces only this outlet's “\(HomeStore.namePrefix)…” automations and scenes. Updates run in the background, so you can switch to another outlet meanwhile. Keep RLS as the front app until they finish: HomeKit pauses changes from apps in the background.")
         }
     }
 
@@ -239,7 +239,8 @@ struct ContentView: View {
             ForEach(triggers) { t in
                 HStack {
                     Text(t.weekday.map { SchedulePlanner.weekdaySymbols[$0 - 1] } ?? "?").frame(width: 40, alignment: .leading)
-                    Text(String(format: "%02d:%02d", t.hour ?? 0, t.minute ?? 0)).monospacedDigit()
+                    Text(t.minutes.isEmpty ? "--:--" : t.minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: ", "))
+                        .monospacedDigit()
                     Text(t.action?.rawValue ?? "?").foregroundStyle(t.action == .on ? .green : .secondary)
                     Spacer()
                     if !t.isEnabled { Text("disabled").font(.caption).foregroundStyle(.orange) }

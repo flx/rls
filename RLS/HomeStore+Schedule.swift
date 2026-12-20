@@ -8,11 +8,11 @@ struct ScheduledTrigger: Identifiable, Hashable {
     let serviceID: UUID?     // outlet the trigger's action set switches
     let action: PowerAction?
     let weekday: Int?        // 1 = Sunday
-    let hour: Int?
-    let minute: Int?
+    /// Fire times in minutes after midnight, sorted (one per slot that fires this day).
+    let minutes: [Int]
     let isEnabled: Bool
 
-    var sortKey: Int { ((weekday ?? 8) - 1) * 1440 + (hour ?? 0) * 60 + (minute ?? 0) }
+    var sortKey: Int { ((weekday ?? 8) - 1) * 1440 + (minutes.first ?? 0) }
 }
 
 /// Progress of a background create/remove for one outlet.
@@ -233,10 +233,11 @@ extension HomeStore {
         for (action, set) in emptyScenes where scenes[action] != nil { extraScenes.append(set) }
         emptyScenes = emptyScenes.filter { scenes[$0.key] == nil }
 
-        // Existing automations we can move: new-style name, one of our scenes, calendar event.
-        // Half-finished ones (no scene attached, or not enabled) are repaired while moving.
+        // Existing automations we can move: per-day name, one of our scenes, calendar events only,
+        // recurring on the named weekday. Half-finished ones (no scene attached, or not enabled)
+        // are repaired while moving. Older per-slot automations don't parse and are replaced.
         var reusable: [TriggerKey: HMEventTrigger] = [:]
-        var existing: [TriggerKey: FireTime] = [:]
+        var existing: [TriggerKey: [Int]] = [:]
         var needsScene: Set<TriggerKey> = []
         var stale: [HMTrigger] = []
         for trigger in owned.triggers {
@@ -245,10 +246,10 @@ extension HomeStore {
                let key = TriggerKey(triggerName: trigger.name), reusable[key] == nil,
                let scene = scenes[key.action] ?? emptyScenes[key.action],
                linked.isEmpty || (linked.count == 1 && linked[0] === scene),
-               let fire = (event.events.first as? HMCalendarEvent)?.fireDateComponents,
-               let weekday = event.recurrences?.first?.weekday, event.recurrences?.count == 1 {
+               let minutes = Self.calendarMinutes(of: event),
+               event.recurrences?.count == 1, event.recurrences?.first?.weekday == key.weekday {
                 reusable[key] = event
-                existing[key] = FireTime(weekday: weekday, hour: fire.hour ?? -1, minute: fire.minute ?? -1)
+                existing[key] = minutes
                 if linked.isEmpty { needsScene.insert(key) }
             } else {
                 stale.append(trigger)
@@ -256,13 +257,14 @@ extension HomeStore {
         }
 
         let plan = SchedulePlanner.plan(settings)
-        let r = Reconciliation.make(plan: plan, existing: existing)
+        let groups = SchedulePlanner.group(plan)
+        let r = Reconciliation.make(plan: groups, existing: existing)
         let missingScenes = PowerAction.allCases.filter { scenes[$0] == nil }  // includes empty ones to fill
         let total = stale.count + r.removes.count + missingScenes.count + r.updates.count + r.creates.count + extraScenes.count
         var done = 0
         let step: @MainActor (String) -> Void = { phase in done += 1; report(phase, done, total) }
 
-        // 1. Remove automations we can't reuse.
+        // 1. Remove automations we can't reuse first, so they free room under HomeKit's limit.
         let toRemove = stale + r.removes.compactMap { reusable[$0] }
         try await runConcurrently(toRemove.map { trigger in { @MainActor in
             try await counter.call("removing an automation") { try await home.removeTrigger(trigger) }
@@ -288,17 +290,11 @@ extension HomeStore {
         var ops: [@MainActor () async throws -> Void] = []
         for u in r.updates {
             guard let trigger = reusable[u.key] else { continue }
-            let fire = u.fire
             let repairScene = needsScene.contains(u.key)
             let scene = scenes[u.key.action]
             ops.append { @MainActor in
-                if u.timeChanged {
-                    try await counter.call("moving an automation") {
-                        try await trigger.updateEvents([HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))])
-                    }
-                }
-                if u.weekdayChanged {
-                    try await counter.call("moving an automation to another day") { try await trigger.updateRecurrences([DateComponents(weekday: fire.weekday)]) }
+                if u.timesChanged {
+                    try await counter.call("moving an automation") { try await trigger.updateEvents(Self.calendarEvents(u.minutes)) }
                 }
                 if repairScene, let scene {
                     try await counter.call("linking an automation to its scene") { try await trigger.addActionSet(scene) }
@@ -309,15 +305,16 @@ extension HomeStore {
                 step("Moving automations")
             }
         }
-        for fire in r.creates {
-            let scene = scenes[fire.action]!
-            let name = "\(Self.namePrefix)\(service.name) · \(TriggerKey(fire).suffix)"
+        for item in r.creates {
+            let scene = scenes[item.key.action]!
+            let name = "\(Self.namePrefix)\(service.name) · \(item.key.suffix)"
+            let weekday = item.key.weekday
             ops.append { @MainActor in
                 let trigger = HMEventTrigger(
                     name: name,
-                    events: [HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))],
+                    events: Self.calendarEvents(item.minutes),
                     end: nil,
-                    recurrences: [DateComponents(weekday: fire.weekday)],
+                    recurrences: [DateComponents(weekday: weekday)],
                     predicate: nil
                 )
                 do {
@@ -326,11 +323,9 @@ extension HomeStore {
                     // A leftover with this name that we didn't recognise: adopt and fix it.
                     guard let other = home.triggers.first(where: { $0.name == name }) as? HMEventTrigger,
                           other.actionSets.allSatisfy({ $0 === scene || $0.actions.isEmpty }) else { throw error }
-                    try await counter.call("moving an automation") {
-                        try await other.updateEvents([HMCalendarEvent(fire: DateComponents(hour: fire.hour, minute: fire.minute))])
-                    }
+                    try await counter.call("moving an automation") { try await other.updateEvents(Self.calendarEvents(item.minutes)) }
                     try await counter.call("moving an automation to another day") {
-                        try await other.updateRecurrences([DateComponents(weekday: fire.weekday)])
+                        try await other.updateRecurrences([DateComponents(weekday: weekday)])
                     }
                     if !other.actionSets.contains(where: { $0 === scene }) {
                         try await counter.call("linking an automation to its scene") { try await other.addActionSet(scene) }
@@ -356,7 +351,7 @@ extension HomeStore {
 
         rebuild()
         return JobStats(verb: "Scheduled", items: plan.count,
-                        detail: "\(r.updates.count) moved, \(r.creates.count) created, \(toRemove.count) removed",
+                        detail: "\(groups.count) automations: \(r.updates.count) moved, \(r.creates.count) created, \(toRemove.count) removed",
                         calls: counter.count, retries: counter.retries, pauses: counter.pauses, parallel: parallel, duration: clock.now - started)
     }
 
@@ -434,10 +429,27 @@ extension HomeStore {
         return nil
     }
 
+    /// One calendar event per fire time (minutes after midnight); the automation fires at each.
+    static func calendarEvents(_ minutes: [Int]) -> [HMCalendarEvent] {
+        minutes.map { HMCalendarEvent(fire: DateComponents(hour: $0 / 60, minute: $0 % 60)) }
+    }
+
+    /// The fire times of a trigger made only of time-of-day calendar events, sorted; nil otherwise.
+    static func calendarMinutes(of trigger: HMEventTrigger) -> [Int]? {
+        guard !trigger.events.isEmpty else { return nil }
+        var out: [Int] = []
+        for event in trigger.events {
+            guard let c = (event as? HMCalendarEvent)?.fireDateComponents,
+                  let h = c.hour, let m = c.minute else { return nil }
+            out.append(h * 60 + m)
+        }
+        return out.sorted()
+    }
+
     static func ownedTriggers(in home: HMHome) -> [ScheduledTrigger] {
         home.triggers.filter { $0.name.hasPrefix(namePrefix) }.map { trigger in
             let event = trigger as? HMEventTrigger
-            let fire = (event?.events.first as? HMCalendarEvent)?.fireDateComponents
+            let minutes = event.flatMap(calendarMinutes(of:)) ?? []
             let target = trigger.actionSets.lazy.compactMap(Self.target(of:)).first
             return ScheduledTrigger(
                 id: trigger.uniqueIdentifier,
@@ -445,8 +457,7 @@ extension HomeStore {
                 serviceID: target?.serviceID,
                 action: target?.action,
                 weekday: event?.recurrences?.first?.weekday,
-                hour: fire?.hour,
-                minute: fire?.minute,
+                minutes: minutes,
                 isEnabled: trigger.isEnabled
             )
         }

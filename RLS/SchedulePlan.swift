@@ -81,8 +81,6 @@ struct PlannedFire: Hashable, Sendable {
 
 struct ScheduleSettings: Sendable {
     var slots: [TimeSlot]
-
-    var automationCount: Int { slots.reduce(0) { $0 + $1.weekdays.count * 2 } }
 }
 
 enum SchedulePlanner {
@@ -148,83 +146,108 @@ enum SchedulePlanner {
     static let weekdaySymbols = Calendar(identifier: .gregorian).shortWeekdaySymbols  // index 0 = Sunday
 }
 
-// MARK: - Re-rolling in place
+// MARK: - Grouping into automations
 
-/// Identifies one automation independent of its (random) time: which slot, on/off, and the
-/// weekday the slot starts on. Encoded in the trigger name so a re-roll can find and move it.
-struct TriggerKey: Hashable, Sendable {
-    let slot: Int            // 1-based, as shown to the user
+/// Identifies one automation independent of its (random) times: on or off, and the weekday it
+/// fires on. Each automation holds one time per slot that fires that day, so an outlet needs at
+/// most 14 automations however many slots it has (HomeKit caps automations per home).
+/// Encoded in the trigger name so a re-roll can find and move it.
+struct TriggerKey: Hashable, Sendable, Comparable {
     let action: PowerAction
-    let baseWeekday: Int     // 1 = Sunday
+    let weekday: Int         // 1 = Sunday
 
-    init(slot: Int, action: PowerAction, baseWeekday: Int) {
-        self.slot = slot
+    init(action: PowerAction, weekday: Int) {
         self.action = action
-        self.baseWeekday = baseWeekday
+        self.weekday = weekday
     }
 
     init(_ fire: PlannedFire) {
-        self.init(slot: fire.slot + 1, action: fire.action, baseWeekday: fire.baseWeekday)
+        self.init(action: fire.action, weekday: fire.weekday)
     }
 
     /// Fixed English day names so the key doesn't change with the Mac's language.
     static let dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
-    /// e.g. "S1 On Mon"
-    var suffix: String { "S\(slot) \(action.rawValue) \(Self.dayNames[baseWeekday - 1])" }
+    /// e.g. "On Mon"
+    var suffix: String { "\(action.rawValue) \(Self.dayNames[weekday - 1])" }
 
-    /// Parses the part after the last " · " of a trigger name; nil for older names that include a time.
+    /// Parses the part after the last " · " of a trigger name; nil for older per-slot names
+    /// ("S1 On Mon", "S1 On Mon 20:57"), which a re-roll replaces.
     init?(triggerName: String) {
         guard let range = triggerName.range(of: " · ", options: .backwards) else { return nil }
         let parts = triggerName[range.upperBound...].split(separator: " ")
-        guard parts.count == 3, parts[0].first == "S", let slot = Int(parts[0].dropFirst()), slot > 0,
-              let action = PowerAction(rawValue: String(parts[1])),
-              let day = Self.dayNames.firstIndex(of: String(parts[2])) else { return nil }
-        self.init(slot: slot, action: action, baseWeekday: day + 1)
+        guard parts.count == 2,
+              let action = PowerAction(rawValue: String(parts[0])),
+              let day = Self.dayNames.firstIndex(of: String(parts[1])) else { return nil }
+        self.init(action: action, weekday: day + 1)
+    }
+
+    static func < (a: TriggerKey, b: TriggerKey) -> Bool {
+        (a.weekday, a.action == .on ? 0 : 1) < (b.weekday, b.action == .on ? 0 : 1)
     }
 }
 
-/// Where an existing automation currently fires.
-struct FireTime: Hashable, Sendable {
-    let weekday: Int
-    let hour: Int
-    let minute: Int
+/// One automation to write: all fire times (minutes after midnight, sorted, distinct) of one
+/// action on one weekday.
+struct TriggerPlan: Hashable, Sendable {
+    let key: TriggerKey
+    let minutes: [Int]
+}
+
+extension SchedulePlanner {
+    /// Groups a plan's fires into one automation per action and weekday.
+    static func group(_ plan: [PlannedFire]) -> [TriggerPlan] {
+        Dictionary(grouping: plan, by: TriggerKey.init)
+            .map { key, fires in TriggerPlan(key: key, minutes: Set(fires.map { $0.hour * 60 + $0.minute }).sorted()) }
+            .sorted { $0.key < $1.key }
+    }
+}
+
+extension ScheduleSettings {
+    /// Automations a schedule needs, counted at the slots' set times (a window that crosses
+    /// midnight can move a fire to the neighbouring day, so a roll may differ by one or two).
+    var automationCount: Int {
+        var keys: Set<TriggerKey> = []
+        for slot in slots {
+            for day in slot.weekdays {
+                keys.insert(TriggerKey(SchedulePlanner.fire(action: .on, baseWeekday: day, minuteOfDay: slot.onMinute)))
+                keys.insert(TriggerKey(SchedulePlanner.fire(action: .off, baseWeekday: day, minuteOfDay: slot.offMinuteFromOnDay)))
+            }
+        }
+        return keys.count
+    }
 }
 
 /// What a re-roll has to do, given the automations that already exist.
 struct Reconciliation: Sendable {
     struct Update: Sendable {
         let key: TriggerKey
-        let fire: PlannedFire
-        let timeChanged: Bool
-        let weekdayChanged: Bool
+        let minutes: [Int]
+        let timesChanged: Bool
     }
 
     var updates: [Update] = []
-    var creates: [PlannedFire] = []
+    var creates: [TriggerPlan] = []
     var removes: [TriggerKey] = []
 
-    /// HomeKit calls needed for automations: move time (1) / weekday (1), create (3), remove (1).
+    /// HomeKit calls needed for automations: move times (1), create (3), remove (1).
     var callCount: Int {
-        updates.reduce(0) { $0 + ($1.timeChanged ? 1 : 0) + ($1.weekdayChanged ? 1 : 0) } + creates.count * 3 + removes.count
+        updates.filter(\.timesChanged).count + creates.count * 3 + removes.count
     }
 
-    static func make(plan: [PlannedFire], existing: [TriggerKey: FireTime]) -> Reconciliation {
+    /// `existing`: the fire times (minutes after midnight) each existing automation holds.
+    static func make(plan: [TriggerPlan], existing: [TriggerKey: [Int]]) -> Reconciliation {
         var r = Reconciliation()
         var unused = existing
-        for fire in plan {
-            let key = TriggerKey(fire)
-            if let current = unused.removeValue(forKey: key) {
-                r.updates.append(Update(key: key, fire: fire,
-                                        timeChanged: current.hour != fire.hour || current.minute != fire.minute,
-                                        weekdayChanged: current.weekday != fire.weekday))
+        for item in plan {
+            if let current = unused.removeValue(forKey: item.key) {
+                r.updates.append(Update(key: item.key, minutes: item.minutes,
+                                        timesChanged: Set(current) != Set(item.minutes)))
             } else {
-                r.creates.append(fire)
+                r.creates.append(item)
             }
         }
-        r.removes = unused.keys.sorted {
-            ($0.slot, $0.baseWeekday, $0.action.rawValue) < ($1.slot, $1.baseWeekday, $1.action.rawValue)
-        }
+        r.removes = unused.keys.sorted()
         return r
     }
 }
