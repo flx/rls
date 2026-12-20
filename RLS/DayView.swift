@@ -135,10 +135,9 @@ struct DayView: View {
     }
 
     private func segments(for service: PowerService, in home: HomeSummary) -> [OnSegment] {
-        let events = home.triggers.compactMap { t -> SwitchEvent? in
-            guard t.serviceID == service.id, t.isEnabled, let action = t.action,
-                  let weekday = t.weekday, let h = t.hour, let m = t.minute else { return nil }
-            return SwitchEvent(weekday: weekday, minuteOfDay: h * 60 + m, action: action)
+        let events = home.triggers.flatMap { t -> [SwitchEvent] in
+            guard t.serviceID == service.id, t.isEnabled, let action = t.action, let weekday = t.weekday else { return [] }
+            return t.minutes.map { SwitchEvent(weekday: weekday, minuteOfDay: $0, action: action) }
         }
         return DaySchedule.onSegments(events)
     }
