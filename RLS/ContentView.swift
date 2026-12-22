@@ -8,6 +8,9 @@ struct ContentView: View {
     @AppStorage("slotsByService") private var slotsJSON = ""
     /// How many HomeKit requests a job keeps in flight at once (1 = one after another).
     @AppStorage("parallelRequests") private var parallelRequests = 1
+    /// JSON: [homeID: time zone identifier]. HomeKit doesn't tell apps a home's time zone, and the
+    /// Mac's may differ (e.g. when travelling), so the day view's "now" uses this one.
+    @AppStorage("homeTimeZones") private var homeTimeZonesJSON = ""
 
     @State private var powerError: String?
 
@@ -40,11 +43,14 @@ struct ContentView: View {
         } else {
             Form {
                 Section {
-                    DayView(homes: store.homes, selectedServiceID: $selectedServiceID)
+                    DayView(homes: store.homes, selectedServiceID: $selectedServiceID, timeZone: homeTimeZone)
+                    ForEach(store.homes) { home in
+                        timeZonePicker(home)
+                    }
                 } header: {
                     Text("Day view")
                 } footer: {
-                    Text("When each outlet is on, from its enabled automations in HomeKit. Click an outlet to configure it.")
+                    Text("When each outlet is on, from its enabled automations in HomeKit. Click an outlet to configure it. The red line is the current time where the home is: the home hub runs automations at their clock time in the home's time zone, whatever this device's is.")
                 }
                 outletSection(selectedService)
                 if let selected = selectedService {
@@ -254,6 +260,38 @@ struct ContentView: View {
             }
         } header: {
             Text("Automations (\(triggers.count))")
+        }
+    }
+
+    // MARK: Home time zone
+
+    private func homeTimeZone(_ homeID: UUID) -> TimeZone {
+        homeTimeZoneIDs[homeID.uuidString].flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    private var homeTimeZoneIDs: [String: String] {
+        get { (try? JSONDecoder().decode([String: String].self, from: Data(homeTimeZonesJSON.utf8))) ?? [:] }
+        nonmutating set { homeTimeZonesJSON = (try? String(decoding: JSONEncoder().encode(newValue), as: UTF8.self)) ?? "" }
+    }
+
+    private static let zoneIDs = TimeZone.knownTimeZoneIdentifiers.sorted()
+
+    private func timeZonePicker(_ home: HomeSummary) -> some View {
+        let selection = Binding(
+            get: { homeTimeZone(home.id).identifier },
+            set: { homeTimeZoneIDs[home.id.uuidString] = $0 }
+        )
+        let label = store.homes.count > 1 ? "Time zone of \(home.name)" : "Home time zone"
+        return TimelineView(.everyMinute) { timeline in
+            Picker(selection: selection) {
+                ForEach(Self.zoneIDs, id: \.self) { id in
+                    Text(id.replacingOccurrences(of: "_", with: " ")).tag(id)
+                }
+            } label: {
+                Text(label)
+                Text("Now \(timeline.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: homeTimeZone(home.id)).weekday(.abbreviated)))"
+                     + (homeTimeZoneIDs[home.id.uuidString] == nil ? " · not set, using this device's time zone" : ""))
+            }
         }
     }
 
