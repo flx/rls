@@ -3,10 +3,13 @@ import UIKit
 
 /// 24-hour overview: one row per outlet (grouped like the outlet menu), seven stacked lines per
 /// row (one per weekday) showing when HomeKit's enabled automations keep the outlet on.
-/// Clicking a row selects that outlet.
+/// Clicking a row selects that outlet. The red "now" line and the highlighted weekday use each
+/// home's own time zone, since the home hub runs the automations at that wall-clock time.
 struct DayView: View {
     let homes: [HomeSummary]
     @Binding var selectedServiceID: String
+    /// The time zone a home's automations run in (HomeKit doesn't expose it, so the user sets it).
+    var timeZone: (UUID) -> TimeZone = { _ in .current }
 
     private let labelWidth: CGFloat = 150
     private let lineHeight: CGFloat = 3
@@ -30,7 +33,7 @@ struct DayView: View {
                 ForEach(Array(groups(home).enumerated()), id: \.element.name) { index, group in
                     if index > 0 { Divider().padding(.leading, labelWidth + 8) }
                     ForEach(group.services) { service in
-                        row(service, segments: segments(for: service, in: home))
+                        row(service, segments: segments(for: service, in: home), zone: timeZone(home.id))
                     }
                 }
             }
@@ -42,7 +45,7 @@ struct DayView: View {
 
     private var legend: some View {
         TimelineView(.everyMinute) { timeline in
-            let today = Self.weekday(timeline.date)
+            let today = Self.weekday(timeline.date, in: legendZone)
             HStack(spacing: 12) {
                 ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                     HStack(spacing: 4) {
@@ -76,7 +79,7 @@ struct DayView: View {
         .accessibilityHidden(true)
     }
 
-    private func row(_ service: PowerService, segments: [OnSegment]) -> some View {
+    private func row(_ service: PowerService, segments: [OnSegment], zone: TimeZone) -> some View {
         let selected = service.id.uuidString == selectedServiceID
         let plotHeight = CGFloat(days.count) * lineHeight + CGFloat(days.count - 1) * lineGap
         return Button {
@@ -91,7 +94,8 @@ struct DayView: View {
                 // Redraws each minute so the "now" line moves.
                 TimelineView(.everyMinute) { timeline in
                     Canvas { ctx, size in
-                        draw(segments, now: Self.minuteOfDay(timeline.date), today: Self.weekday(timeline.date), in: &ctx, size: size)
+                        draw(segments, now: Self.minuteOfDay(timeline.date, in: zone), today: Self.weekday(timeline.date, in: zone),
+                             in: &ctx, size: size)
                     }
                 }
                 .frame(height: plotHeight)
@@ -139,10 +143,21 @@ struct DayView: View {
         ctx.stroke(nowLine, with: .color(.red), lineWidth: 1)
     }
 
-    static func weekday(_ date: Date) -> Int { Calendar.current.component(.weekday, from: date) }
+    /// The legend's "today" follows the primary home (or the first one).
+    private var legendZone: TimeZone {
+        (homes.first(where: \.isPrimary) ?? homes.first).map { timeZone($0.id) } ?? .current
+    }
 
-    static func minuteOfDay(_ date: Date) -> Int {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+    private static func calendar(_ zone: TimeZone) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = zone
+        return c
+    }
+
+    static func weekday(_ date: Date, in zone: TimeZone) -> Int { calendar(zone).component(.weekday, from: date) }
+
+    static func minuteOfDay(_ date: Date, in zone: TimeZone) -> Int {
+        let c = calendar(zone).dateComponents([.hour, .minute], from: date)
         return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
 
