@@ -41,15 +41,22 @@ struct DayView: View {
     // MARK: Pieces
 
     private var legend: some View {
-        HStack(spacing: 12) {
-            ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Self.color(index)).frame(width: 12, height: lineHeight)
-                    Text(Calendar.current.shortStandaloneWeekdaySymbols[day - 1]).font(.caption2)
+        TimelineView(.everyMinute) { timeline in
+            let today = Self.weekday(timeline.date)
+            HStack(spacing: 12) {
+                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Self.color(index).opacity(day == today ? 1 : Self.otherDayOpacity))
+                            .frame(width: 12, height: lineHeight)
+                        Text(Calendar.current.shortStandaloneWeekdaySymbols[day - 1])
+                            .font(.caption2.weight(day == today ? .bold : .regular))
+                            .foregroundStyle(day == today ? .primary : .secondary)
+                    }
                 }
             }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var axis: some View {
@@ -81,8 +88,13 @@ struct DayView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(width: labelWidth, alignment: .leading)
-                Canvas { ctx, size in draw(segments, in: &ctx, size: size) }
-                    .frame(height: plotHeight)
+                // Redraws each minute so the "now" line moves.
+                TimelineView(.everyMinute) { timeline in
+                    Canvas { ctx, size in
+                        draw(segments, now: Self.minuteOfDay(timeline.date), today: Self.weekday(timeline.date), in: &ctx, size: size)
+                    }
+                }
+                .frame(height: plotHeight)
             }
             .padding(.vertical, 4)
             .padding(.horizontal, 6)
@@ -96,7 +108,10 @@ struct DayView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func draw(_ segments: [OnSegment], in ctx: inout GraphicsContext, size: CGSize) {
+    /// Opacity of the other days' lines, so today's stands out.
+    private static let otherDayOpacity = 0.35
+
+    private func draw(_ segments: [OnSegment], now: Int, today: Int, in ctx: inout GraphicsContext, size: CGSize) {
         let x = { (minute: Int) in size.width * CGFloat(minute) / 1440 }
         // Recessive grid: every hour, stronger every 3 hours and at 00/12/24.
         for hour in 0...24 {
@@ -110,12 +125,25 @@ struct DayView: View {
             let y = CGFloat(index) * (lineHeight + lineGap)
             // Faint track so an empty day still reads as "off".
             ctx.fill(Path(roundedRect: CGRect(x: 0, y: y, width: size.width, height: lineHeight), cornerRadius: lineHeight / 2),
-                     with: .color(.secondary.opacity(0.08)))
+                     with: .color(.secondary.opacity(day == today ? 0.2 : 0.08)))
             for seg in segments where seg.weekday == day {
                 let rect = CGRect(x: x(seg.start), y: y, width: max(x(seg.end) - x(seg.start), 1.5), height: lineHeight)
-                ctx.fill(Path(roundedRect: rect, cornerRadius: lineHeight / 2), with: .color(Self.color(index)))
+                ctx.fill(Path(roundedRect: rect, cornerRadius: lineHeight / 2),
+                         with: .color(Self.color(index).opacity(day == today ? 1 : Self.otherDayOpacity)))
             }
         }
+        // Current time, on top of the day lines.
+        var nowLine = Path()
+        nowLine.move(to: CGPoint(x: x(now), y: 0))
+        nowLine.addLine(to: CGPoint(x: x(now), y: size.height))
+        ctx.stroke(nowLine, with: .color(.red), lineWidth: 1)
+    }
+
+    static func weekday(_ date: Date) -> Int { Calendar.current.component(.weekday, from: date) }
+
+    static func minuteOfDay(_ date: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
 
     // MARK: Data
